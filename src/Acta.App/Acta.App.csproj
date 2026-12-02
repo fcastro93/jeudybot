@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>Acta</AssemblyName>
+    <RootNamespace>Acta.App</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Recursos\acta.ico</ApplicationIcon>
+    <SatelliteResourceLanguages>es</SatelliteResourceLanguages>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Acta.Core\Acta.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Resource Include="Recursos\acta.ico" />
+  </ItemGroup>
+</Project>

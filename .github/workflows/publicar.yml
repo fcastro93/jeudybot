@@ -1,0 +1,46 @@
+name: Publicar versión
+
+# Al subir una etiqueta v*.*.* compila, prueba, empaqueta y crea el Release con el .zip.
+# También se puede lanzar a mano (solo deja el paquete como artefacto de la ejecución).
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  paquete:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Compilar, probar y empaquetar
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq 'tag') { ./empaquetar.ps1 -Version $env:GITHUB_REF_NAME }
+          else { ./empaquetar.ps1 }
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Acta-win-x64
+          path: |
+            dist/*.zip
+            dist/*.sha256
+          if-no-files-found: error
+
+      - name: Crear el Release
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $zip = Get-ChildItem dist/*.zip | Select-Object -First 1
+          gh release create $env:GITHUB_REF_NAME $zip.FullName "$($zip.FullName).sha256" `
+            --title "Acta $env:GITHUB_REF_NAME" `
+            --notes-file docs/notas-de-version.md

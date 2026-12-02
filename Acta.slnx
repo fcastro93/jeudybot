@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Acta.App/Acta.App.csproj" />
+    <Project Path="src/Acta.Cli/Acta.Cli.csproj" />
+    <Project Path="src/Acta.Core/Acta.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Acta.Tests/Acta.Tests.csproj" />
+  </Folder>
+</Solution>

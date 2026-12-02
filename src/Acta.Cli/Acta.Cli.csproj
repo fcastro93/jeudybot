@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>acta-cli</AssemblyName>
+    <RootNamespace>Acta.Cli</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Acta.Core\Acta.Core.csproj" />
+  </ItemGroup>
+</Project>

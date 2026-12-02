@@ -1,0 +1,28 @@
+# Compilación
+bin/
+obj/
+dist/
+TestResults/
+*.user
+*.suo
+.vs/
+.idea/
+
+# Nada del usuario final va al repositorio: datos de la app, grabaciones, modelos y credenciales
+# viven en %LOCALAPPDATA%\Acta, fuera de esta carpeta. Estas reglas son solo una red de seguridad.
+*.db
+*.db-wal
+*.db-shm
+*.mp4
+*.m4a
+*.wav
+*.gguf
+ggml-*.bin
+*.onnx
+.env
+.env.*
+grabaciones/
+.claude/settings.local.json
+
+# Los ejemplos ficticios sí se versionan
+!ejemplos/**

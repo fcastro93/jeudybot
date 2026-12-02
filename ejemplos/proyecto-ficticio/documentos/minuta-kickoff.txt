@@ -1,0 +1,9 @@
+Minuta de la reunión de arranque (ejemplo ficticio)
+
+Asistentes: Ana Morales, Luis Paredes, Marta Solís.
+
+Se revisó el alcance del portal de facturación. Ana Morales explicó que su prioridad es reducir el tiempo de conciliación, que hoy toma dos días por semana.
+
+Luis Paredes propuso entregar un informe trimestral con tres puntos: conciliación, calendario de migración y morosidad.
+
+Marta Solís quedó como contacto para incidentes del portal.
