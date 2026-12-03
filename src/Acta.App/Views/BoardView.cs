@@ -117,6 +117,65 @@ public sealed class TaskDraftDialog : DialogWindow
         (t.Key is null ? "" : t.Key + " · ") + t.Title + (t.ParentId is { } p && all.FirstOrDefault(x => x.Id == p) is { } parent ? $"  (en «{SpanishText.Truncate(parent.Title, 30)}»)" : "");
 }
 
+/// <summary>Revisión de las tareas encontradas en la bitácora y el contexto antes de pasarlas al tablero.</summary>
+public sealed class TaskSuggestionsDialog : DialogWindow
+{
+    public List<TaskSuggestion> Chosen { get; } = [];
+    public bool IgnoreRest { get; private set; }
+
+    public TaskSuggestionsDialog(IReadOnlyList<TaskSuggestion> suggestions, Window? owner) : base("Tareas encontradas en tu carpeta de trabajo", 680, owner)
+    {
+        var boxes = new List<(CheckBox Box, TaskSuggestion Item)>();
+        var count = Ui.Muted("", 12.5);
+        Button add = null!;
+        void Update()
+        {
+            var n = boxes.Count(b => b.Box.IsChecked == true);
+            count.Text = n == 0 ? "Ninguna marcada" : n == 1 ? "1 marcada" : $"{n} marcadas";
+            add.IsEnabled = n > 0;
+        }
+
+        var list = Ui.Col(0);
+        foreach (var group in suggestions.GroupBy(x => x.Source))
+        {
+            list.Add(Ui.Text(group.Key, 12, "Muted", bold: true), list.Children.Count == 0 ? 0 : 16);
+            foreach (var x in group.OrderBy(x => x.Task.Status == TaskState.Done))
+            {
+                var done = x.Task.Status == TaskState.Done;
+                // Lo pendiente viene marcado; lo ya hecho solo se añade si el usuario lo pide.
+                var box = new CheckBox { IsChecked = !done, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 2, 10, 0) };
+                box.Checked += (_, _) => Update();
+                box.Unchecked += (_, _) => Update();
+                System.Windows.Automation.AutomationProperties.SetName(box, x.Task.Title);
+                boxes.Add((box, x));
+                var (fg, bg) = BoardView.StatusColors(x.Task.Status);
+                var text = Ui.Col(3,
+                    Ui.Text((x.Task.Key is null ? "" : x.Task.Key + " · ") + x.Task.Title, 13),
+                    Ui.Wrap(6, Ui.Chip(done ? "Hecha" : "Pendiente", fg, bg), x.Section is null ? null : Ui.Muted(SpanishText.Truncate(x.Section, 70), 11.5).VCenter()));
+                list.Add(Ui.Grid("auto,*", "auto", box, text.At(1)), 8);
+            }
+        }
+
+        var all = Ui.Ghost("Marcar todas", () => { foreach (var b in boxes) b.Box.IsChecked = true; });
+        var none = Ui.Ghost("Ninguna", () => { foreach (var b in boxes) b.Box.IsChecked = false; });
+        var ignore = Ui.Check("No volver a proponer las que deje sin marcar", false);
+        SetBody(Ui.Col(12,
+            Ui.Muted("Las saqué de casillas, listas de pendientes y tablas de tu bitácora y del contexto del proyecto. Marca las que quieras en el tablero; después podrás editarlas. Tu carpeta de trabajo no se modifica.", 12.5),
+            Ui.Row(4, all, none, count.VCenter().M(10, 0, 0, 0)),
+            list, ignore.M(0, 6, 0, 0)));
+
+        add = Ui.Primary("Añadir al tablero", () =>
+        {
+            Chosen.AddRange(boxes.Where(b => b.Box.IsChecked == true).Select(b => b.Item));
+            IgnoreRest = ignore.IsChecked == true;
+            DialogResult = true;
+        });
+        var onlyIgnore = Ui.Btn("Solo descartar", () => { IgnoreRest = true; DialogResult = true; }, tip: "No añade nada y deja de proponer las que no están marcadas");
+        SetFooter(CancelButton(), onlyIgnore, add);
+        Update();
+    }
+}
+
 /// <summary>Tablero de tareas agrupado por cliente, proyecto o incidente, con la ficha de la tarea al lado.</summary>
 public sealed class BoardView : UserControl
 {
@@ -196,20 +255,55 @@ public sealed class BoardView : UserControl
         RebuildList();
     }
 
+    private List<TaskSuggestion> Suggestions()
+    {
+        try { return _s.Indexer.SuggestTasks(_s.Tasks.All(), _s.Settings.Current.IgnoredTaskSuggestions); }
+        catch (Exception ex) { Log.Warn("Tareas propuestas desde la bitácora: " + ex.Message); return []; }
+    }
+
     private void RefreshImportNotice()
     {
-        List<TaskItem> suggested;
-        try { suggested = _s.Indexer.SuggestTasksFromJournal(_s.Tasks.All()); }
-        catch { suggested = []; }
+        var suggested = Suggestions();
+        var open = suggested.Count(x => x.Task.Status != TaskState.Done);
         if (suggested.Count == 0) { _importNotice.Content = null; return; }
-        var names = string.Join(", ", suggested.Take(3).Select(t => (t.Key is null ? "" : t.Key + " ") + "«" + SpanishText.Truncate(t.Title, 40) + "»")) + (suggested.Count > 3 ? "…" : "");
-        _importNotice.Content = Ui.Notice($"La bitácora menciona {(suggested.Count == 1 ? "una tarea que no está" : suggested.Count + " tareas que no están")} en el tablero: {names}", "info",
-            Ui.Btn("Añadir al tablero", () =>
-            {
-                foreach (var t in suggested) _s.Tasks.Save(t);
-                _shell.Toast(suggested.Count == 1 ? "Se añadió 1 tarea desde la bitácora." : $"Se añadieron {suggested.Count} tareas desde la bitácora.", "ok");
-                Refresh();
-            })).M(0, 6, 8, 6);
+        var names = string.Join(", ", suggested.OrderBy(x => x.Task.Status == TaskState.Done).Take(3)
+            .Select(x => (x.Task.Key is null ? "" : x.Task.Key + " ") + "«" + SpanishText.Truncate(x.Task.Title, 40) + "»")) + (suggested.Count > 3 ? "…" : "");
+        var what = open == 0 ? (suggested.Count == 1 ? "una tarea ya hecha que no está" : $"{suggested.Count} tareas ya hechas que no están")
+            : open == 1 ? "una tarea pendiente que no está" : $"{open} tareas pendientes que no están";
+        _importNotice.Content = Ui.Notice($"Tu bitácora y el contexto del proyecto mencionan {what} en el tablero: {names}", "info",
+            Ui.Btn("Revisar y añadir…", ReviewSuggestions)).M(0, 6, 8, 6);
+    }
+
+    private void ReviewSuggestions()
+    {
+        var suggested = Suggestions();
+        if (suggested.Count == 0) { Refresh(); return; }
+        var dialog = new TaskSuggestionsDialog(suggested, Window.GetWindow(this));
+        if (dialog.ShowDialog() != true) return;
+        foreach (var x in dialog.Chosen) _s.Tasks.Save(x.Task);
+        if (dialog.IgnoreRest)
+        {
+            var rest = suggested.Except(dialog.Chosen).Select(x => x.Task.Title).ToList();
+            if (rest.Count > 0) _s.Settings.Update(s => s.IgnoredTaskSuggestions = s.IgnoredTaskSuggestions.Concat(rest).Distinct().ToList());
+        }
+        if (dialog.Chosen.Count > 0)
+            _shell.Toast(dialog.Chosen.Count == 1 ? "Se añadió 1 tarea al tablero." : $"Se añadieron {dialog.Chosen.Count} tareas al tablero.", "ok");
+        Refresh();
+    }
+
+    /// <summary>Qué decir cuando el tablero está vacío, según lo que haya en la carpeta de trabajo.</summary>
+    private string EmptyBoardHint()
+    {
+        const string how = "Crea una con «Nueva tarea» o díctala («Crea una tarea para revisar el informe del cliente Ana el viernes»).";
+        int entries;
+        try { entries = _s.Indexer.Files().Count(f => f.Kind == FileKind.Journal); }
+        catch { return how; }
+        if (_s.Settings.Current.WorkFolder is null) return how;
+        if (entries == 0)
+            return how + " Tu carpeta de trabajo no tiene entradas en «.bitacora», así que no hay tareas que proponer desde ahí.";
+        if (Suggestions().Count > 0) return how + " También puedes revisar las que encontré en tu bitácora con el aviso de arriba.";
+        return how + $" Leí {(entries == 1 ? "la entrada" : $"las {entries} entradas")} de tu bitácora, pero no encontré tareas escritas de una forma que reconozca: " +
+               "casillas «- [ ] …», una lista bajo un apartado «Pendientes» o «Próximos pasos», una tabla con columna «Estado», o el campo «tarea:» en el encabezado de la entrada.";
     }
 
     private void RebuildList()
@@ -226,7 +320,7 @@ public sealed class BoardView : UserControl
         {
             _list.Children.Add(Ui.Col(8, Ui.Icon(Glyph.Board, 26, "Faint").Left(),
                 Ui.Text("Todavía no hay tareas.", 15, bold: true),
-                Ui.Muted("Crea una con «Nueva tarea», díctala («Crea una tarea para revisar el informe del cliente Ana el viernes») o añade las que aparezcan en la bitácora de tu carpeta de trabajo.", 13)).M(0, 30, 0, 0).MaxW(420).Left());
+                Ui.Muted(EmptyBoardHint(), 13)).M(0, 30, 0, 0).MaxW(420).Left());
             return;
         }
         if (visibleTop.Count == 0)

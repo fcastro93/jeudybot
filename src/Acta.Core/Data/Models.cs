@@ -34,6 +34,9 @@ public sealed class TaskItem
 
 public sealed record TaskFile(long TaskId, string Path, string Kind);
 
+/// <summary>Tarea propuesta a partir de la carpeta de trabajo, con el archivo y el apartado de donde sale.</summary>
+public sealed record TaskSuggestion(TaskItem Task, string Source, string? Section);
+
 public static class MeetingKind
 {
     public const string Daily = "diaria";

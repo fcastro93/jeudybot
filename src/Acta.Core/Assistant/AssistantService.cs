@@ -62,6 +62,7 @@ public sealed partial class AssistantService(
                     case Intent.Excerpts: await ExcerptsAsync(threadId, user, reply, wantCaptures: false); break;
                     case Intent.Captures: await ExcerptsAsync(threadId, user, reply, wantCaptures: true); break;
                     case Intent.Clip: await ClipAsync(threadId, user, reply); break;
+                    case Intent.Board: BoardAnswer(user, reply); break;
                     default: await AnswerAsync(threadId, user, reply); break;
                 }
                 if (reply.State == MessageState.Working) reply.State = MessageState.Ready;
@@ -92,7 +93,7 @@ public sealed partial class AssistantService(
     //  Intención
     // =====================================================================
 
-    private enum Intent { Answer, Draft, Revision, Excerpts, Captures, Clip }
+    private enum Intent { Answer, Draft, Revision, Excerpts, Captures, Clip, Board }
 
     [GeneratedRegex(@"\b(prepara|preparame|redacta|redactame|escribe|escribeme|haz|hazme|arma|armame|genera|generame)\b.*\b(mensaje|correo|email|mail|nota|comunicado|respuesta para)\b")]
     private static partial Regex DraftRegex();
@@ -109,10 +110,15 @@ public sealed partial class AssistantService(
     [GeneratedRegex(@"\b(que se dijo|que dijeron|que dijo|que dijimos|donde se dijo|cuando se dijo|la cita|una cita|cita textual|extracto|extractos|textual|literal|transcripcion|en que minuto|en que momento|minuto exacto)\b")]
     private static partial Regex ExcerptRegex();
 
+    /// <summary>Preguntas sobre el propio tablero («¿qué tareas tengo?», «¿están cargadas las tareas de la bitácora?»).</summary>
+    [GeneratedRegex(@"\b(en|del|al) tablero\b|\btareas? (ya )?(estan )?(cargad|importad)|\b(que|cuales|cuantas) tareas (tengo|me quedan|tengo pendientes|hay pendientes|pendientes tengo|tengo abiertas)\b|\bmis tareas\b")]
+    private static partial Regex BoardRegex();
+
     private Intent Classify(long threadId, ChatMessage user)
     {
         var n = SpanishText.Normalize(user.Text);
         if (DraftRegex().IsMatch(n)) return Intent.Draft;
+        if (BoardRegex().IsMatch(n)) return Intent.Board;
         var lastAssistant = chat.Messages(threadId).LastOrDefault(m => m.Role == "asistente" && m.Id < user.Id && m.State == MessageState.Ready);
         if (lastAssistant?.Kind == MessageKind.Draft && RevisionRegex().IsMatch(n) && n.Length < 160) return Intent.Revision;
         if (ClipRegex().IsMatch(n)) return Intent.Clip;
@@ -120,6 +126,42 @@ public sealed partial class AssistantService(
         if (ExcerptRegex().IsMatch(n)) return Intent.Excerpts;
         return Intent.Answer;
     }
+
+    // =====================================================================
+    //  El tablero
+    // =====================================================================
+
+    /// <summary>Responde con lo que hay en el tablero y con lo que la bitácora todavía propone añadir.</summary>
+    private void BoardAnswer(ChatMessage user, ChatMessage reply)
+    {
+        var all = tasks.All();
+        var open = all.Where(t => t.Status != TaskState.Done).ToList();
+        List<TaskSuggestion> suggested;
+        try { suggested = indexer.SuggestTasks(all, settings.Current.IgnoredTaskSuggestions); }
+        catch { suggested = []; }
+        var pending = suggested.Count(x => x.Task.Status != TaskState.Done);
+
+        var sb = new StringBuilder();
+        if (all.Count == 0) sb.AppendLine("El tablero está vacío: todavía no se ha añadido ninguna tarea.");
+        else
+        {
+            sb.AppendLine($"En el tablero hay {Plural(open.Count, "tarea abierta", "tareas abiertas")}" + (all.Count > open.Count ? $" y {Plural(all.Count - open.Count, "hecha", "hechas")}." : "."));
+            foreach (var t in open.Take(8)) sb.AppendLine($"• {(t.Key is null ? "" : t.Key + " · ")}{t.Title} ({t.Status})");
+            if (open.Count > 8) sb.AppendLine($"… y {open.Count - 8} más.");
+        }
+        sb.AppendLine();
+        if (suggested.Count > 0)
+            sb.Append($"En tu bitácora y en el contexto del proyecto encontré {Plural(suggested.Count, "tarea que no está", "tareas que no están")} en el tablero" +
+                      (pending < suggested.Count ? $" ({pending} sin terminar)" : "") + ". No se cargan solas: revísalas en el Tablero con «Revisar y añadir…».");
+        else if (indexer.Files().Any(f => f.Kind == FileKind.Journal))
+            sb.Append("No encontré más tareas en tu bitácora para proponer. Las reconozco cuando están como casillas «- [ ]», en una lista bajo «Pendientes» o «Próximos pasos», en una tabla con columna «Estado» o con el campo «tarea:» en el encabezado de la entrada.");
+        else
+            sb.Append("Tu carpeta de trabajo no tiene entradas en «.bitacora», así que no hay tareas que proponer desde ahí.");
+        reply.Text = sb.ToString().Trim();
+        SetData(reply, new AnswerData { Question = user.Text });
+    }
+
+    private static string Plural(int n, string one, string many) => n == 1 ? "1 " + one : $"{n} {many}";
 
     // =====================================================================
     //  Alcance de la búsqueda

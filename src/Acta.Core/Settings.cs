@@ -20,6 +20,8 @@ public sealed class VideoSourceSetting
 public sealed class AppSettings
 {
     public bool SetupCompleted { get; set; }
+    /// <summary>Tareas propuestas desde la bitácora que el usuario decidió no pasar al tablero.</summary>
+    public List<string> IgnoredTaskSuggestions { get; set; } = [];
     public string? WorkFolder { get; set; }
     public string? RecordingsFolder { get; set; }
 

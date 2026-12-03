@@ -293,6 +293,51 @@ public sealed class WorkFolderIndexer : IDisposable
         return suggestions;
     }
 
+    /// <summary>
+    /// Todo lo que se puede proponer para el tablero: las tareas que la bitácora declara en sus metadatos
+    /// y las que aparecen escritas como casillas, listas de pendientes o tablas con estado en la bitácora
+    /// y en contexto-proyecto.md. No incluye las que ya están en el tablero ni las descartadas.
+    /// </summary>
+    public List<TaskSuggestion> SuggestTasks(IReadOnlyCollection<TaskItem> existing, IEnumerable<string>? ignored = null)
+    {
+        var skip = new HashSet<string>(existing.Select(t => SpanishText.Normalize(t.Title)));
+        var keys = new HashSet<string>(existing.Where(t => !string.IsNullOrWhiteSpace(t.Key)).Select(t => t.Key!.Trim()), StringComparer.OrdinalIgnoreCase);
+        foreach (var i in ignored ?? []) skip.Add(SpanishText.Normalize(i));
+
+        var result = new List<TaskSuggestion>();
+        foreach (var t in SuggestTasksFromJournal(existing))
+        {
+            if (!skip.Add(SpanishText.Normalize(t.Title))) continue;
+            if (t.Key is not null) keys.Add(t.Key);
+            result.Add(new TaskSuggestion(t, ".bitacora", "Entrada de la bitácora"));
+        }
+
+        if (_root is null) return result;
+        // Primero el contexto y después la bitácora en orden: la mención más reciente decide el estado.
+        var sources = Files().Where(f => f.Kind is FileKind.Context or FileKind.Journal && System.IO.Path.GetExtension(f.Path).ToLowerInvariant() is ".md" or ".markdown")
+            .OrderBy(f => f.Kind == FileKind.Context ? 0 : 1).ThenBy(f => f.Path, StringComparer.OrdinalIgnoreCase);
+        var found = new Dictionary<string, TaskSuggestion>();
+        foreach (var file in sources)
+        {
+            string text;
+            try { text = TextExtraction.ReadShared(System.IO.Path.Combine(_root, file.Path)); }
+            catch (Exception ex) { Log.Warn($"No se pudo leer {file.Path} para buscar tareas: {ex.Message}"); continue; }
+            foreach (var c in Tasks.JournalTaskFinder.Find(text))
+            {
+                var norm = SpanishText.Normalize(c.Title);
+                if (skip.Contains(norm) || (c.Key is not null && keys.Contains(c.Key))) continue;
+                var item = new TaskItem
+                {
+                    Key = c.Key, Title = c.Title, Status = c.Done ? TaskState.Done : TaskState.Pending,
+                    Client = file.Meta.Client, Project = file.Meta.Project, Incident = file.Meta.Incident,
+                };
+                found[norm] = new TaskSuggestion(item, file.Path, c.Section);
+            }
+        }
+        result.AddRange(found.Values);
+        return result;
+    }
+
     /// <summary>Identificador de la sesión de Claude Code más reciente anotada en la bitácora de la tarea.</summary>
     public (string SessionId, IndexedFile Entry)? SessionForTask(TaskItem task)
     {

@@ -89,6 +89,21 @@ public static class DevCapture
             await Shot("dictado-lo-que-entendi", draftTask);
             draftTask.Close();
 
+            TaskSuggestion Suggest(string title, string status, string source, string section, string? key = null) =>
+                new(new TaskItem { Title = title, Status = status, Key = key }, source, section);
+            var suggestions = new TaskSuggestionsDialog(
+            [
+                Suggest("10.4.1: Revisión diaria de alertas", TaskState.Pending, "contexto-proyecto.md", "4. Controles"),
+                Suggest("10.5.1: Retención de registros por 12 meses", TaskState.Pending, "contexto-proyecto.md", "4. Controles"),
+                Suggest("10.2.1: Registros de auditoría habilitados", TaskState.Done, "contexto-proyecto.md", "4. Controles"),
+                Suggest("Documentar el procedimiento de revisión diaria", TaskState.Pending, "contexto-proyecto.md", "6. Próximos pasos"),
+                Suggest("Capturar la pantalla de retención de registros", TaskState.Pending, ".bitacora/2026-12-02_entrada-inicial.md", "Pendientes", "EV-12"),
+                Suggest("Solicitar acceso de lectura al sistema de registro", TaskState.Done, ".bitacora/2026-12-02_entrada-inicial.md", "Pendientes"),
+            ], main);
+            suggestions.Show();
+            await Shot("tareas-encontradas-en-la-bitacora", suggestions);
+            suggestions.Close();
+
             // Reuniones.
             main.Navigate("reuniones");
             await Shot("reuniones");

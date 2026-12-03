@@ -49,6 +49,46 @@ Todos los campos son opcionales. La app aprovecha los que encuentre:
 
 Los mismos datos también se reconocen escritos en las primeras líneas del archivo, por ejemplo `**Tarea:** T-002` o `Sesión: <id>`.
 
+## Cómo llegan las tareas al tablero
+
+Acta no carga tareas por su cuenta. Cuando encuentra tareas en `contexto-proyecto.md` o en `.bitacora` que no están en el tablero, muestra un aviso en el Tablero con el botón **Revisar y añadir…**: ahí marcas cuáles quieres. Las pendientes vienen marcadas y las ya hechas, sin marcar. Si marcas «No volver a proponer las que deje sin marcar» (o pulsas **Solo descartar**), las demás dejan de proponerse.
+
+Reconoce tareas escritas de cualquiera de estas formas:
+
+| Forma | Ejemplo |
+| --- | --- |
+| Campo `tarea:` o `titulo_tarea:` en el encabezado de una entrada | `tarea: T-001` |
+| Casillas, en cualquier apartado | `- [ ] Capturar la pantalla de retención` / `- [x] Pedir acceso` |
+| Lista bajo un apartado llamado «Pendientes», «Tareas», «Próximos pasos», «Por hacer» o parecido | `## Pendientes` seguido de `- Validar la hora de los servidores` |
+| Tabla con una columna «Estado» | `| Control | Descripción | Estado |` |
+
+En las tablas, la columna «Control», «ID» o «Clave» se antepone al título (`10.4.1: Revisión diaria de alertas`), y la tarea se da por hecha si el estado dice «Hecho», «Completado», «Cumple», «Cerrado» o similar. Una clave al principio, como `EV-12:`, se guarda como clave de la tarea.
+
+No se toman como tareas las listas de otros apartados (descripciones, trabajo ya contado), los elementos sangrados bajo otro ni lo que está dentro de bloques de código.
+
+También puedes preguntar en el chat «¿qué tareas tengo?» o «¿están cargadas las tareas de la bitácora?»: responde con lo que hay en el tablero y con lo que queda por añadir.
+
+### Para que Claude Code escriba la bitácora en este formato
+
+Copia este bloque en el `CLAUDE.md` de tu carpeta de trabajo:
+
+```markdown
+## Bitácora
+
+Al terminar cada sesión de trabajo, añade una entrada en `.bitacora/AAAA-MM-DD-tema.md` con este encabezado:
+
+    ---
+    fecha: AAAA-MM-DD
+    tarea: <clave, por ejemplo T-001>
+    titulo_tarea: <título de la tarea>
+    cliente: <cliente>
+    proyecto: <proyecto>
+    sesion_claude: <id de esta sesión>
+    ---
+
+y tres apartados: `## Qué se pidió`, `## Qué se hizo` y `## Por qué`. Si quedan cosas por hacer, añade `## Pendientes` con una casilla por tarea (`- [ ] …`) y marca `- [x]` las que se vayan cerrando.
+```
+
 ## Cómo se distingue lo pedido, lo hecho y la razón
 
 Por el título de cada apartado:

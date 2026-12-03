@@ -1,4 +1,11 @@
-Primera versión de Acta para Windows de 64 bits.
+Acta para Windows de 64 bits.
+
+**Novedades de la 0.1.1**
+
+- El Tablero propone las tareas que encuentra en la bitácora y en el contexto del proyecto aunque las entradas no tengan el campo `tarea:`: casillas `- [ ]`, listas bajo «Pendientes» o «Próximos pasos» y tablas con columna «Estado». Se revisan antes de añadirlas.
+- Si el tablero está vacío, explica por qué y qué formatos reconoce.
+- El chat responde a «¿qué tareas tengo?» y «¿están cargadas las tareas de la bitácora?» con el estado del tablero.
+
 
 **Cómo usarla**
 
