@@ -1,5 +1,10 @@
 Acta para Windows de 64 bits.
 
+**Novedades de la 0.1.5**
+
+- También se leen las conversaciones de Claude Code abiertas en una carpeta superior (por ejemplo, la carpeta de usuario) cuando trabajan con tu carpeta de trabajo.
+- «¿Qué fue lo último que respondió Claude?» funciona aunque el dictado escriba «cloude», «cloud» o «claud», y el dictado ya recibe la pista para escribir «Claude».
+
 **Novedades de la 0.1.4**
 
 - El dictado corto se transcribe en la mitad de tiempo y el modelo se carga mientras hablas.

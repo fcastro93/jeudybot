@@ -87,6 +87,16 @@ public class ClaudeSessionTests
         File.WriteAllLines(Path.Combine(neighbour, "22222222-aaaa-bbbb-cccc-000000000002.jsonl"),
             [Line(User(work + "-copia", "2026-12-02T10:00:00.000Z", "Conversación de OTRA-CARPETA que no debe aparecer en esta.")),
              Line(Assistant(work + "-copia", "2026-12-02T10:01:00.000Z", false, Text("Respuesta de OTRA-CARPETA con suficiente texto para que se indexara si se leyera.")))]);
+        // Claude Code abierto en la carpeta de arriba: una conversación que trabaja con esta carpeta (se lee) y otra que no.
+        var parentFolder = Path.GetDirectoryName(work)!;
+        var above = Directory.CreateDirectory(Path.Combine(projects, ClaudeSessions.Encode(parentFolder))).FullName;
+        File.WriteAllLines(Path.Combine(above, "33333333-aaaa-bbbb-cccc-000000000003.jsonl"),
+            [Line(User(parentFolder, "2026-12-01T09:00:00.000Z", "Vuelve a darme lo que te pedí de los pendientes.")),
+             Line(Assistant(parentFolder, "2026-12-01T09:00:05.000Z", false, new { type = "tool_use", id = "t9", name = "Read", input = new { file_path = Path.Combine(work, "contexto-proyecto.md") } })),
+             Line(Assistant(parentFolder, "2026-12-01T09:01:00.000Z", false, Text($"El control de sincronización horaria ya está evidenciado; este contenido quedó registrado en {Path.Combine(work, ".bitacora")} y falta actualizar el estatus.")))]);
+        File.WriteAllLines(Path.Combine(above, "44444444-aaaa-bbbb-cccc-000000000004.jsonl"),
+            [Line(User(parentFolder, "2026-12-01T09:00:00.000Z", "Ordena mis fotos de vacaciones por fecha, por favor.")),
+             Line(Assistant(parentFolder, "2026-12-01T09:01:00.000Z", false, Text("Conversación de OTRO-ASUNTO en la carpeta de arriba, que no trabaja con la carpeta del proyecto y no debe leerse.")))]);
         File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddMinutes(1));      // la conversación más reciente
         var stamp = File.GetLastWriteTimeUtc(file);
         var length = new FileInfo(file).Length;
@@ -94,8 +104,10 @@ public class ClaudeSessionTests
         s.Indexer.ClaudeProjectsDir = projects;
         await app.IndexAsync();
         var workFiles = s.Indexer.WorkFileCount();
-        Assert.Equal(2, s.Indexer.SessionCount());
-        Assert.Equal(workFiles + 2, s.Indexer.Files().Count);
+        Assert.Equal(3, s.Indexer.SessionCount());
+        Assert.Equal(workFiles + 3, s.Indexer.Files().Count);
+        Assert.Contains(s.Indexer.Files(), f => f.Kind == FileKind.Session && s.Indexer.FileText(f.Id).Contains("sincronización horaria ya está evidenciado"));
+        Assert.DoesNotContain(s.Indexer.Files(), f => s.Indexer.FileText(f.Id).Contains("OTRO-ASUNTO"));
 
         var session = s.Indexer.Files().Single(f => f.Kind == FileKind.Session && f.Meta.SessionId == SessionId);
         Assert.Equal("Evidencias de registro en el sistema de auditoría", session.Meta.Title);
@@ -126,7 +138,7 @@ public class ClaudeSessionTests
         Assert.Contains("servidor número 30", passage);
 
         // «Lo último que respondió Claude»: sin modelo local da el principio y avisa de que sigue; «léemela» la da entera y sin Markdown.
-        (_, reply) = s.Assistant.Send(thread.Id, "¿Qué fue lo último que respondió Claude?", "voz");
+        (_, reply) = s.Assistant.Send(thread.Id, "qué fue lo último que respondió cloude", "voz");       // así lo escribió el dictado
         await s.Assistant.WhenIdleAsync();
         var last = s.Chat.Get(reply.Id)!;
         Assert.Equal(MessageKind.Answer, last.Kind);

@@ -177,7 +177,10 @@ public sealed partial class AssistantService(
     // ---------- Lo último que respondió Claude Code ----------
 
     /// <summary>«Léeme lo último que respondió Claude», «resúmeme la última respuesta de Claude», «¿qué acaba de decir Claude?».</summary>
-    [GeneratedRegex(@"\bclaude\b.*\b(ultim[oa]s?|recien|acaba de|ahora mismo)\b|\b(ultim[oa]s?|recien|acaba de)\b.*\bclaude\b|^(por favor,? )?(lee|leeme|leer|resume|resumeme|resumir)\b(?!.*\b(sobre|acerca)\b).*\bclaude\b")]
+    // El dictado escribe «Claude» de muchas maneras: cloude, claud, cloud, clod, clode, klaude…
+    private const string ClaudeName = @"\b[ck]l(?:au|ou|aw|o)de?\b";
+
+    [GeneratedRegex(ClaudeName + @".*\b(ultim[oa]s?|recien|acaba de|ahora mismo)\b|\b(ultim[oa]s?|recien|acaba de)\b.*" + ClaudeName + @"|^(por favor,? )?(lee|leeme|leer|resume|resumeme|resumir)\b(?!.*\b(sobre|acerca)\b).*" + ClaudeName)]
     private static partial Regex ClaudeLastRegex();
 
     /// <summary>Quita el formato de Markdown para que el texto se lea bien en pantalla y en voz alta.</summary>

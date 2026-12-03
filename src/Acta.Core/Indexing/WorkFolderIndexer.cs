@@ -74,7 +74,8 @@ public sealed class WorkFolderIndexer : IDisposable
         if (!IncludeClaudeSessions || _root is null) return;
         try
         {
-            foreach (var dir in ClaudeSessions.SessionDirs(ClaudeProjectsDir ?? ClaudeSessions.DefaultProjectsDir(), _root))
+            var projects = ClaudeProjectsDir ?? ClaudeSessions.DefaultProjectsDir();
+            foreach (var dir in ClaudeSessions.SessionDirs(projects, _root).Concat(ClaudeSessions.AncestorDirs(projects, _root)))
             {
                 var watcher = new FileSystemWatcher(dir, "*.jsonl") { NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size };
                 FileSystemEventHandler changed = (_, _) =>

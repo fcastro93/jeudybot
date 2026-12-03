@@ -48,7 +48,8 @@ public sealed class VoiceCapture(ActaServices services) : IDisposable
     {
         var tasks = services.Tasks.All();
         var names = tasks.SelectMany(t => new[] { t.Client, t.Project, t.Incident }).Where(v => !string.IsNullOrWhiteSpace(v)).Distinct().Take(20).ToList();
-        return names.Count == 0 ? null : "Trabajo con: " + string.Join(", ", names) + ".";
+        // «Claude» va siempre: sin la pista, el dictado lo escribe «cloud» o «cloude».
+        return "Trabajo con Claude Code" + (names.Count == 0 ? "." : " y con: " + string.Join(", ", names) + ".");
     }
 
     public async Task<string> StopAndTranscribeAsync()

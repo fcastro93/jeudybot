@@ -52,6 +52,48 @@ public static partial class ClaudeSessions
         return result;
     }
 
+    /// <summary>
+    /// Carpetas de conversaciones de las carpetas que contienen a la de trabajo. Si Claude Code se abrió
+    /// en una de ellas (por ejemplo, en la carpeta de usuario) y trabajó desde ahí, la conversación está aquí.
+    /// </summary>
+    public static List<string> AncestorDirs(string projectsDir, string workFolder)
+    {
+        var result = new List<string>();
+        if (!Directory.Exists(projectsDir)) return result;
+        List<string> dirs;
+        try { dirs = Directory.EnumerateDirectories(projectsDir).ToList(); }
+        catch { return result; }
+        var full = Path.GetFullPath(workFolder).TrimEnd('\\', '/');
+        for (var parent = Path.GetDirectoryName(full); !string.IsNullOrEmpty(parent) && Path.GetPathRoot(parent) != parent; parent = Path.GetDirectoryName(parent))
+        {
+            var encoded = Encode(parent);
+            result.AddRange(dirs.Where(d => Regex.Replace(Path.GetFileName(d), "[^A-Za-z0-9]", "-").Equals(encoded, StringComparison.OrdinalIgnoreCase)));
+        }
+        return result;
+    }
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (long Size, DateTime Mtime, bool Mentions)> MentionCache = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>¿La conversación trabaja con la carpeta (nombra su ruta en varias líneas)? Una mención suelta, como un listado, no cuenta.</summary>
+    private static bool Mentions(FileInfo file, string workFolder)
+    {
+        if (MentionCache.TryGetValue(file.FullName, out var known) && known.Size == file.Length && known.Mtime == file.LastWriteTimeUtc) return known.Mentions;
+        var full = Path.GetFullPath(workFolder).TrimEnd('\\', '/');
+        string[] needles = [full.Replace("\\", "\\\\"), full.Replace('\\', '/')];      // como se escribe dentro del JSON y con barras normales
+        var hits = 0;
+        try
+        {
+            foreach (var line in ReadLines(file.FullName))
+            {
+                if (!needles.Any(n => line.Contains(n, StringComparison.OrdinalIgnoreCase))) continue;
+                if (++hits >= 2) break;
+            }
+        }
+        catch { hits = 0; }
+        MentionCache[file.FullName] = (file.Length, file.LastWriteTimeUtc, hits >= 2);
+        return hits >= 2;
+    }
+
     /// <summary>Archivos de conversación de la carpeta de trabajo, de la más reciente a la más antigua.</summary>
     public static List<FileInfo> SessionFiles(string projectsDir, string workFolder)
     {
@@ -59,6 +101,17 @@ public static partial class ClaudeSessions
         foreach (var dir in SessionDirs(projectsDir, workFolder))
         {
             try { files.AddRange(new DirectoryInfo(dir).EnumerateFiles("*.jsonl", SearchOption.TopDirectoryOnly)); }
+            catch { /* carpeta sin acceso: se omite */ }
+        }
+        // De las carpetas de arriba, solo las conversaciones que trabajan con esta carpeta (las 80 más recientes de cada una).
+        foreach (var dir in AncestorDirs(projectsDir, workFolder))
+        {
+            try
+            {
+                files.AddRange(new DirectoryInfo(dir).EnumerateFiles("*.jsonl", SearchOption.TopDirectoryOnly)
+                    .Where(f => f.Length is > 0 and <= MaxSessionBytes).OrderByDescending(f => f.LastWriteTimeUtc).Take(80)
+                    .Where(f => Mentions(f, workFolder)));
+            }
             catch { /* carpeta sin acceso: se omite */ }
         }
         return files.Where(f => f.Length is > 0 and <= MaxSessionBytes).OrderByDescending(f => f.LastWriteTimeUtc).Take(MaxSessions).ToList();

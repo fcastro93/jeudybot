@@ -21,6 +21,7 @@ Cuando añades, cambias o borras un archivo, el índice se actualiza solo. Tambi
 
 Además de la carpeta de trabajo, Acta lee las conversaciones que Claude Code guarda en tu equipo para esa carpeta (`%USERPROFILE%\.claude\projects\…`): lo que respondió Claude, con el pedido al que contesta. Así el chat puede buscar y citar un análisis largo que Claude te dio aunque no haya quedado en la bitácora. La cita dice «Conversación con Claude Code», el título de la conversación y la fecha y hora de la respuesta; al pulsarla se abre la respuesta completa.
 
+- Se leen las conversaciones abiertas en la carpeta de trabajo o en una subcarpeta suya. Si Claude Code se abrió en una carpeta superior (por ejemplo, la carpeta de usuario), solo se leen las conversaciones que trabajan con archivos de la carpeta de trabajo.
 - Es de solo lectura: Acta no cambia esos archivos, no los copia fuera del índice local y nada sale del equipo.
 - No se leen los resultados de las herramientas, el razonamiento interno ni los subagentes.
 - Se actualiza sola mientras trabajas con Claude Code (con unos segundos de retraso).
