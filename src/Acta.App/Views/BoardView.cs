@@ -122,17 +122,24 @@ public sealed class TaskSuggestionsDialog : DialogWindow
 {
     public List<TaskSuggestion> Chosen { get; } = [];
     public bool IgnoreRest { get; private set; }
+    /// <summary>Título de la tarea de la que serán pasos todas las elegidas, o null si entran sueltas.</summary>
+    public string? GroupTitle { get; private set; }
+    /// <summary>Reunir también, bajo esa tarea, las que ya se habían añadido sueltas desde la carpeta de trabajo.</summary>
+    public bool IncludeAlreadyAdded { get; private set; }
 
-    public TaskSuggestionsDialog(IReadOnlyList<TaskSuggestion> suggestions, Window? owner) : base("Tareas encontradas en tu carpeta de trabajo", 680, owner)
+    public TaskSuggestionsDialog(IReadOnlyList<TaskSuggestion> suggestions, Window? owner, string? groupGuess = null, int alreadyAdded = 0) : base("Tareas encontradas en tu carpeta de trabajo", 680, owner)
     {
         var boxes = new List<(CheckBox Box, TaskSuggestion Item)>();
         var count = Ui.Muted("", 12.5);
         Button add = null!;
+        CheckBox asOne = null!, include = null!;
         void Update()
         {
             var n = boxes.Count(b => b.Box.IsChecked == true);
             count.Text = n == 0 ? "Ninguna marcada" : n == 1 ? "1 marcada" : $"{n} marcadas";
-            add.IsEnabled = n > 0;
+            // Sin marcar ninguna también sirve para reunir las que ya estaban en el tablero.
+            add.IsEnabled = n > 0 || (asOne.IsChecked == true && include.IsChecked == true && alreadyAdded > 0);
+            add.Content = n == 0 && add.IsEnabled ? "Reunir las del tablero" : "Añadir al tablero";
         }
 
         var list = Ui.Col(0);
@@ -151,7 +158,8 @@ public sealed class TaskSuggestionsDialog : DialogWindow
                 var (fg, bg) = BoardView.StatusColors(x.Task.Status);
                 var text = Ui.Col(3,
                     Ui.Text((x.Task.Key is null ? "" : x.Task.Key + " · ") + x.Task.Title, 13),
-                    Ui.Wrap(6, Ui.Chip(done ? "Hecha" : "Pendiente", fg, bg), x.Section is null ? null : Ui.Muted(SpanishText.Truncate(x.Section, 70), 11.5).VCenter()));
+                    Ui.Wrap(6, Ui.Chip(done ? "Hecha" : "Pendiente", fg, bg), x.Section is null ? null : Ui.Muted(SpanishText.Truncate(x.Section, 70), 11.5).VCenter(),
+                        (x.ParentTitle ?? x.ParentKey) is { } parent ? Ui.Muted("· paso de «" + SpanishText.Truncate(parent, 50) + "»", 11.5).VCenter() : null));
                 list.Add(Ui.Grid("auto,*", "auto", box, text.At(1)), 8);
             }
         }
@@ -159,19 +167,88 @@ public sealed class TaskSuggestionsDialog : DialogWindow
         var all = Ui.Ghost("Marcar todas", () => { foreach (var b in boxes) b.Box.IsChecked = true; });
         var none = Ui.Ghost("Ninguna", () => { foreach (var b in boxes) b.Box.IsChecked = false; });
         var ignore = Ui.Check("No volver a proponer las que deje sin marcar", false);
+        // Cuando todo lo encontrado son partes de un mismo trabajo (por ejemplo, los controles de una auditoría).
+        var groupTitle = Ui.Input(groupGuess, "Nombre de la tarea");
+        groupTitle.IsEnabled = false;
+        System.Windows.Automation.AutomationProperties.SetName(groupTitle, "Nombre de la tarea que las reúne");
+        include = Ui.Check(alreadyAdded == 1 ? "Reunir ahí también la tarea de estas fuentes que ya está suelta en el tablero"
+            : $"Reunir ahí también las {alreadyAdded} tareas de estas fuentes que ya están sueltas en el tablero", true, _ => Update());
+        include.IsEnabled = false;
+        include.Visibility = alreadyAdded > 0 ? Visibility.Visible : Visibility.Collapsed;
+        asOne = Ui.Check("Son partes de un mismo trabajo: añadirlas como pasos de una sola tarea", false, v => { groupTitle.IsEnabled = include.IsEnabled = v; Update(); if (v) groupTitle.Focus(); });
         SetBody(Ui.Col(12,
             Ui.Muted("Las saqué de casillas, listas de pendientes y tablas de tu bitácora y del contexto del proyecto. Marca las que quieras en el tablero; después podrás editarlas. Tu carpeta de trabajo no se modifica.", 12.5),
             Ui.Row(4, all, none, count.VCenter().M(10, 0, 0, 0)),
+            Ui.Col(6, asOne, groupTitle.M(26, 0, 0, 0), include.M(26, 0, 0, 0)),
             list, ignore.M(0, 6, 0, 0)));
 
         add = Ui.Primary("Añadir al tablero", () =>
         {
             Chosen.AddRange(boxes.Where(b => b.Box.IsChecked == true).Select(b => b.Item));
             IgnoreRest = ignore.IsChecked == true;
+            if (asOne.IsChecked == true)
+            {
+                if (groupTitle.Text.Trim().Length < 3) { groupTitle.Focus(); return; }
+                GroupTitle = groupTitle.Text.Trim();
+                IncludeAlreadyAdded = include.IsChecked == true && alreadyAdded > 0;
+            }
             DialogResult = true;
         });
         var onlyIgnore = Ui.Btn("Solo descartar", () => { IgnoreRest = true; DialogResult = true; }, tip: "No añade nada y deja de proponer las que no están marcadas");
         SetFooter(CancelButton(), onlyIgnore, add);
+        Update();
+    }
+}
+
+/// <summary>Elige tareas sueltas del tablero para dejarlas como pasos de una sola (nueva o existente).</summary>
+public sealed class GroupTasksDialog : DialogWindow
+{
+    public List<TaskItem> Chosen { get; } = [];
+    public string ParentTitle { get; private set; } = "";
+
+    public GroupTasksDialog(IReadOnlyList<TaskItem> loose, IReadOnlyList<TaskItem> all, Window? owner, string? guess) : base("Unir tareas en una sola", 680, owner)
+    {
+        var boxes = new List<(CheckBox Box, TaskItem Item)>();
+        var count = Ui.Muted("", 12.5);
+        var title = Ui.Input(guess, "Nombre de la tarea que las reúne");
+        System.Windows.Automation.AutomationProperties.SetName(title, "Nombre de la tarea que las reúne");
+        Button join = null!;
+        void Update()
+        {
+            var n = boxes.Count(b => b.Box.IsChecked == true);
+            count.Text = n == 0 ? "Ninguna marcada" : n == 1 ? "1 marcada" : $"{n} marcadas";
+            join.IsEnabled = n > 0 && title.Text.Trim().Length >= 3;
+        }
+        title.TextChanged += (_, _) => Update();
+
+        var list = Ui.Col(0);
+        foreach (var t in loose.OrderBy(t => t.Status == TaskState.Done))
+        {
+            var box = new CheckBox { IsChecked = false, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 2, 10, 0) };
+            box.Checked += (_, _) => Update();
+            box.Unchecked += (_, _) => Update();
+            System.Windows.Automation.AutomationProperties.SetName(box, t.Title);
+            boxes.Add((box, t));
+            var (fg, bg) = BoardView.StatusColors(t.Status);
+            var steps = all.Count(x => x.ParentId == t.Id);
+            list.Add(Ui.Grid("auto,*", "auto", box, Ui.Col(3,
+                Ui.Text((t.Key is null ? "" : t.Key + " · ") + t.Title, 13),
+                Ui.Wrap(6, Ui.Chip(char.ToUpper(t.Status[0]) + t.Status[1..], fg, bg), steps == 0 ? null : Ui.Muted(steps == 1 ? "con 1 paso" : $"con {steps} pasos", 11.5).VCenter())).At(1)), 8);
+        }
+
+        SetBody(Ui.Col(12,
+            Ui.Muted("Marca las tareas que en realidad son partes de un mismo trabajo. Pasarán a ser pasos de la tarea que indiques: si ya existe una con ese nombre se usa esa; si no, se crea. Conservan su estado, sus notas y su chat.", 12.5),
+            Ui.Col(4, Ui.Label("Tarea que las reúne"), title),
+            Ui.Row(4, Ui.Ghost("Marcar todas", () => { foreach (var b in boxes) b.Box.IsChecked = true; }), Ui.Ghost("Ninguna", () => { foreach (var b in boxes) b.Box.IsChecked = false; }), count.VCenter().M(10, 0, 0, 0)),
+            list));
+
+        join = Ui.Primary("Unir", () =>
+        {
+            Chosen.AddRange(boxes.Where(b => b.Box.IsChecked == true).Select(b => b.Item));
+            ParentTitle = title.Text.Trim();
+            DialogResult = true;
+        });
+        SetFooter(CancelButton(), join);
         Update();
     }
 }
@@ -209,8 +286,10 @@ public sealed class BoardView : UserControl
         _search.Width = double.NaN;
         var filters = Ui.Col(8,
             Ui.Grid("*,auto", "auto", _search, Ui.Check("Mostrar hechas", false, v => { _showDone = v; RebuildList(); }).VCenter().M(14, 0, 2, 0).At(1)),
-            Ui.Row(0, Ui.Muted("Agrupar por", 12).VCenter().M(2, 0, 12, 0),
-                Ui.Segment("Cliente", "grupo", true, () => SetGroup("cliente")), Ui.Segment("Proyecto", "grupo", false, () => SetGroup("proyecto")), Ui.Segment("Incidente", "grupo", false, () => SetGroup("incidente"))));
+            Ui.Grid("*,auto", "auto",
+                Ui.Row(0, Ui.Muted("Agrupar por", 12).VCenter().M(2, 0, 12, 0),
+                    Ui.Segment("Cliente", "grupo", true, () => SetGroup("cliente")), Ui.Segment("Proyecto", "grupo", false, () => SetGroup("proyecto")), Ui.Segment("Incidente", "grupo", false, () => SetGroup("incidente"))),
+                Ui.Ghost("Unir tareas…", GroupTasks, null, "Convierte varias tareas sueltas en pasos de una sola").At(1)));
 
         var left = new DockPanel { Margin = new Thickness(24, 20, 12, 0) };
         left.Children.Add(header.Docked(Dock.Top));
@@ -278,17 +357,48 @@ public sealed class BoardView : UserControl
     {
         var suggested = Suggestions();
         if (suggested.Count == 0) { Refresh(); return; }
-        var dialog = new TaskSuggestionsDialog(suggested, Window.GetWindow(this));
+        // Las que ya se añadieron sueltas desde estas mismas fuentes: se pueden reunir con las nuevas.
+        var already = _s.Indexer.TasksFromWorkFolder(_s.Tasks.All()).Where(x => x.Task.ParentId is null).ToList();
+        var dialog = new TaskSuggestionsDialog(suggested, Window.GetWindow(this), GroupGuess(suggested.Select(x => x.Task)), already.Count);
         if (dialog.ShowDialog() != true) return;
-        foreach (var x in dialog.Chosen) _s.Tasks.Save(x.Task);
+        TaskGrouping.Import(_s.Tasks, dialog.Chosen, dialog.GroupTitle);
+        var adopted = dialog.IncludeAlreadyAdded
+            ? TaskGrouping.Adopt(_s.Tasks, TaskGrouping.FindOrCreateParent(_s.Tasks, dialog.GroupTitle, null, already.Select(x => x.Task)), already) : 0;
         if (dialog.IgnoreRest)
         {
             var rest = suggested.Except(dialog.Chosen).Select(x => x.Task.Title).ToList();
             if (rest.Count > 0) _s.Settings.Update(s => s.IgnoredTaskSuggestions = s.IgnoredTaskSuggestions.Concat(rest).Distinct().ToList());
         }
         if (dialog.Chosen.Count > 0)
-            _shell.Toast(dialog.Chosen.Count == 1 ? "Se añadió 1 tarea al tablero." : $"Se añadieron {dialog.Chosen.Count} tareas al tablero.", "ok");
+            _shell.Toast(dialog.GroupTitle is { } title ? $"Se añadieron {dialog.Chosen.Count} pasos a «{SpanishText.Truncate(title, 50)}»" + (adopted > 0 ? $" y se reunieron ahí {adopted} que ya estaban en el tablero." : ".")
+                : dialog.Chosen.Count == 1 ? "Se añadió 1 tarea al tablero." : $"Se añadieron {dialog.Chosen.Count} tareas al tablero.", "ok");
+        else if (adopted > 0)
+            _shell.Toast($"Se reunieron {adopted} tareas en «{SpanishText.Truncate(dialog.GroupTitle!, 50)}».", "ok");
         Refresh();
+    }
+
+    /// <summary>Nombre propuesto para la tarea que reúne a otras: el proyecto que comparten o el de la carpeta de trabajo.</summary>
+    private string? GroupGuess(IEnumerable<TaskItem> tasks)
+    {
+        var projects = tasks.Select(t => t.Project).Where(p => !string.IsNullOrWhiteSpace(p)).Distinct().ToList();
+        if (projects.Count == 1) return projects[0];
+        var folder = _s.Settings.Current.WorkFolder;
+        return string.IsNullOrWhiteSpace(folder) ? null : System.IO.Path.GetFileName(folder.TrimEnd('\\', '/'));
+    }
+
+    /// <summary>Une tareas sueltas del tablero como pasos de una sola.</summary>
+    private void GroupTasks()
+    {
+        var all = _s.Tasks.All();
+        var loose = all.Where(t => t.ParentId is null).ToList();
+        if (loose.Count < 2) { _shell.Toast("Hacen falta al menos dos tareas para unirlas.", "info"); return; }
+        var dialog = new GroupTasksDialog(loose, all, Window.GetWindow(this), GroupGuess(loose));
+        if (dialog.ShowDialog() != true) return;
+        var parent = TaskGrouping.FindOrCreateParent(_s.Tasks, dialog.ParentTitle, null, dialog.Chosen);
+        var moved = TaskGrouping.MoveUnder(_s.Tasks, parent, dialog.Chosen);
+        _shell.Toast($"{(moved == 1 ? "1 tarea pasó" : moved + " tareas pasaron")} a ser pasos de «{SpanishText.Truncate(parent.Title, 50)}».", "ok");
+        Refresh();
+        OpenTask(parent.Id);
     }
 
     /// <summary>Qué decir cuando el tablero está vacío, según lo que haya en la carpeta de trabajo.</summary>

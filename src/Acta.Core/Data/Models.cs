@@ -35,7 +35,9 @@ public sealed class TaskItem
 public sealed record TaskFile(long TaskId, string Path, string Kind);
 
 /// <summary>Tarea propuesta a partir de la carpeta de trabajo, con el archivo y el apartado de donde sale.</summary>
-public sealed record TaskSuggestion(TaskItem Task, string Source, string? Section);
+/// <param name="ParentKey">Clave de la tarea de la que es un paso, si la entrada de bitácora la anota («tarea: T-001»).</param>
+/// <param name="ParentTitle">Título de esa tarea («titulo_tarea: …»).</param>
+public sealed record TaskSuggestion(TaskItem Task, string Source, string? Section, string? ParentKey = null, string? ParentTitle = null);
 
 public static class MeetingKind
 {
@@ -219,6 +221,8 @@ public static class MessageKind
     public const string Excerpts = "extractos";
     public const string Clip = "clip";
     public const string Notice = "aviso";
+    /// <summary>Un cambio hecho en el tablero desde el chat (se puede deshacer) o una pregunta sobre a qué tarea aplicarlo.</summary>
+    public const string Action = "accion";
 }
 
 public static class MessageState

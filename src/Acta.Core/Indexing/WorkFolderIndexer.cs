@@ -302,7 +302,13 @@ public sealed class WorkFolderIndexer : IDisposable
     {
         var skip = new HashSet<string>(existing.Select(t => SpanishText.Normalize(t.Title)));
         var keys = new HashSet<string>(existing.Where(t => !string.IsNullOrWhiteSpace(t.Key)).Select(t => t.Key!.Trim()), StringComparer.OrdinalIgnoreCase);
-        foreach (var i in ignored ?? []) skip.Add(SpanishText.Normalize(i));
+        // Una fila «10.4.1: …» ya añadida o descartada no se vuelve a proponer aunque su texto cambie.
+        var ids = new HashSet<string>(existing.Select(t => Tasks.JournalTaskFinder.LeadingId(t.Title)).OfType<string>());
+        foreach (var i in ignored ?? [])
+        {
+            skip.Add(SpanishText.Normalize(i));
+            if (Tasks.JournalTaskFinder.LeadingId(i) is { } id) ids.Add(id);
+        }
 
         var result = new List<TaskSuggestion>();
         foreach (var t in SuggestTasksFromJournal(existing))
@@ -326,16 +332,49 @@ public sealed class WorkFolderIndexer : IDisposable
             {
                 var norm = SpanishText.Normalize(c.Title);
                 if (skip.Contains(norm) || (c.Key is not null && keys.Contains(c.Key))) continue;
+                if (Tasks.JournalTaskFinder.LeadingId(c.Title) is { } id && ids.Contains(id)) continue;
                 var item = new TaskItem
                 {
                     Key = c.Key, Title = c.Title, Status = c.Done ? TaskState.Done : TaskState.Pending,
                     Client = file.Meta.Client, Project = file.Meta.Project, Incident = file.Meta.Incident,
                 };
-                found[norm] = new TaskSuggestion(item, file.Path, c.Section);
+                // Lo que una entrada anota dentro de su tarea («tarea: T-001») son pasos de esa tarea, no tareas aparte.
+                var isStep = file.Kind == FileKind.Journal && (file.Meta.TaskKey ?? file.Meta.TaskTitle) is not null
+                             && SpanishText.Normalize(file.Meta.TaskTitle) != norm;
+                found[norm] = isStep ? new TaskSuggestion(item, file.Path, c.Section, file.Meta.TaskKey, file.Meta.TaskTitle)
+                                     : new TaskSuggestion(item, file.Path, c.Section);
             }
         }
         result.AddRange(found.Values);
         return result;
+    }
+
+    /// <summary>
+    /// Tareas del tablero que salieron de la carpeta de trabajo (mismo título, clave o número), con el
+    /// título con el que hoy se propondrían. Sirve para reunirlas o retocarlas al revisar las propuestas.
+    /// </summary>
+    public List<(TaskItem Task, string Title, string Source)> TasksFromWorkFolder(IReadOnlyCollection<TaskItem> existing)
+    {
+        var result = new Dictionary<long, (TaskItem, string, string)>();
+        if (_root is null || existing.Count == 0) return [];
+        var sources = Files().Where(f => f.Kind is FileKind.Context or FileKind.Journal && System.IO.Path.GetExtension(f.Path).ToLowerInvariant() is ".md" or ".markdown")
+            .OrderBy(f => f.Kind == FileKind.Context ? 0 : 1).ThenBy(f => f.Path, StringComparer.OrdinalIgnoreCase);
+        foreach (var file in sources)
+        {
+            string text;
+            try { text = TextExtraction.ReadShared(System.IO.Path.Combine(_root, file.Path)); }
+            catch { continue; }
+            foreach (var c in Tasks.JournalTaskFinder.Find(text))
+            {
+                var norm = SpanishText.Normalize(c.Title);
+                var id = Tasks.JournalTaskFinder.LeadingId(c.Title);
+                var match = existing.FirstOrDefault(t => SpanishText.Normalize(t.Title) == norm)
+                            ?? (c.Key is null ? null : existing.FirstOrDefault(t => string.Equals(t.Key?.Trim(), c.Key, StringComparison.OrdinalIgnoreCase)))
+                            ?? (id is null ? null : existing.FirstOrDefault(t => Tasks.JournalTaskFinder.LeadingId(t.Title) == id));
+                if (match is not null) result[match.Id] = (match, c.Title, file.Path);
+            }
+        }
+        return result.Values.ToList();
     }
 
     /// <summary>Identificador de la sesión de Claude Code más reciente anotada en la bitácora de la tarea.</summary>

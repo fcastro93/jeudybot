@@ -1,5 +1,12 @@
 Acta para Windows de 64 bits.
 
+**Novedades de la 0.1.2**
+
+- El chat cambia el estado de las tareas cuando se lo dices: «el control 10.3.3 ya está terminado», «ya terminé el informe de Ana», «márcala como en curso». Dice qué cambió y se puede deshacer; si hay duda, pregunta cuál.
+- Varias tareas pueden entrar como pasos de una sola: opción nueva en «Revisar y añadir…» (que también reúne las que ya se habían añadido sueltas) y botón «Unir tareas…» en el Tablero.
+- Las casillas de una entrada de bitácora con `tarea:` se proponen como pasos de esa tarea.
+- Los títulos que salían como rutas de archivo ahora usan la descripción o el nombre del archivo.
+
 **Novedades de la 0.1.1**
 
 - El Tablero propone las tareas que encuentra en la bitácora y en el contexto del proyecto aunque las entradas no tengan el campo `tarea:`: casillas `- [ ]`, listas bajo «Pendientes» o «Próximos pasos» y tablas con columna «Estado». Se revisan antes de añadirlas.

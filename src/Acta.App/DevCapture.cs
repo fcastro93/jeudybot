@@ -56,6 +56,24 @@ public static class DevCapture
             main.Chat.Reload();
             await Shot("chat-consulta");
 
+            // Cambio de estado dicho en el chat (se deshace enseguida para no alterar el resto de capturas).
+            var (_, changed) = s.Assistant.Send(thread.Id, "esto ya está bloqueado", "voz");
+            await s.Assistant.WhenIdleAsync();
+            var twins = new[] { "EV-9: Captura de la pantalla de retención", "EV-9: Captura del panel de alertas" }
+                .Select(title => s.Tasks.Save(new TaskItem { Title = title })).ToList();
+            s.Assistant.Send(thread.Id, "el EV-9 ya está terminado");
+            await s.Assistant.WhenIdleAsync();
+            main.Chat.Reload();
+            await Shot("chat-cambio-de-estado");
+            s.Assistant.UndoTaskAction(changed.Id);
+            foreach (var id in twins) s.Tasks.Delete(id);
+            s.Chat.ClearThread(thread.Id);
+            foreach (var q in new[] { "¿Qué cambió en el punto B?", "¿Por qué se hizo así?" })
+            {
+                s.Assistant.Send(thread.Id, q, q.StartsWith("¿Por") ? "voz" : "texto");
+                await s.Assistant.WhenIdleAsync();
+            }
+
             var answer = s.Chat.Messages(thread.Id).Last(m => m.Kind == MessageKind.Answer);
             var consult = new ClaudeConsultDialog(s, report, "¿Por qué se movieron los mayoristas a la fase 3?", answer.Data<AnswerData>(), main);
             consult.Show();
@@ -99,10 +117,16 @@ public static class DevCapture
                 Suggest("Documentar el procedimiento de revisión diaria", TaskState.Pending, "contexto-proyecto.md", "6. Próximos pasos"),
                 Suggest("Capturar la pantalla de retención de registros", TaskState.Pending, ".bitacora/2026-12-02_entrada-inicial.md", "Pendientes", "EV-12"),
                 Suggest("Solicitar acceso de lectura al sistema de registro", TaskState.Done, ".bitacora/2026-12-02_entrada-inicial.md", "Pendientes"),
-            ], main);
+            ], main, "Evidencias de auditoría", 30);
             suggestions.Show();
             await Shot("tareas-encontradas-en-la-bitacora", suggestions);
             suggestions.Close();
+
+            var loose = s.Tasks.All().Where(t => t.ParentId is null).ToList();
+            var join = new GroupTasksDialog(loose, s.Tasks.All(), main, "Portal de facturación");
+            join.Show();
+            await Shot("unir-tareas", join);
+            join.Close();
 
             // Reuniones.
             main.Navigate("reuniones");

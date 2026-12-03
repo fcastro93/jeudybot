@@ -133,9 +133,19 @@ public static partial class JournalTaskFinder
 
         // La columna del título es la que se llama «Descripción», «Tarea»…; si ninguna se llama así, la de textos más largos.
         double AverageLength(int column) => rows.Count == 0 ? 0 : rows.Average(r => column < r.Length ? Clean(r[column]).Count(char.IsLetter) : 0);
-        var titleColumn = Array.FindIndex(names, n => TitleColumnRegex().IsMatch(n));
+        // Una columna de rutas de archivo («Entregable» con «Carpeta\Control\informe.docx») es mal título: se prefiere una de texto.
+        double PathShare(int column) => rows.Count == 0 ? 0 : rows.Count(r => column < r.Length && IsPath(r[column])) / (double)rows.Count;
+        var columns = Enumerable.Range(0, names.Length).ToList();
+        var named = columns.Where(c => TitleColumnRegex().IsMatch(names[c])).ToList();
+        var titleColumn = named.Where(c => PathShare(c) < 0.5).DefaultIfEmpty(-1).First();
         if (titleColumn < 0)
-            titleColumn = Enumerable.Range(0, names.Length).Where(c => c != statusColumn).OrderByDescending(AverageLength).FirstOrDefault(0);
+        {
+            var text = columns.Where(c => c != statusColumn && !IdColumnRegex().IsMatch(names[c]) && PathShare(c) < 0.5 && AverageLength(c) >= 8)
+                .OrderByDescending(AverageLength).ToList();
+            titleColumn = text.Count > 0 ? text[0]
+                : named.Count > 0 ? named[0]
+                : columns.Where(c => c != statusColumn).OrderByDescending(AverageLength).FirstOrDefault(0);
+        }
         // La del identificador («Control», «ID»…) se antepone al título: «10.4.1: Revisión diaria de alertas».
         var idColumn = Array.FindIndex(names, n => IdColumnRegex().IsMatch(n));
         if (idColumn == titleColumn) idColumn = -1;
@@ -145,7 +155,9 @@ public static partial class JournalTaskFinder
         {
             if (titleColumn >= row.Length) continue;
             var title = row[titleColumn];
-            var id = idColumn >= 0 && idColumn < row.Length && idColumn != titleColumn ? Clean(row[idColumn]) : "";
+            // Si lo único que hay es la ruta del archivo, basta su nombre.
+            if (IsPath(title)) title = Clean(title).TrimEnd('\\', '/').Split('\\', '/')[^1];
+            var id =idColumn >= 0 && idColumn < row.Length && idColumn != titleColumn ? Clean(row[idColumn]) : "";
             if (id.Length is > 0 and <= 24 && !Clean(title).StartsWith(id, StringComparison.OrdinalIgnoreCase)) title = $"{id}: {title}";
             var done = sectionDone;
             if (statusColumn >= 0 && statusColumn < row.Length)
@@ -156,6 +168,24 @@ public static partial class JournalTaskFinder
             }
             Add(result, title, done, section);
         }
+    }
+
+    /// <summary>¿La celda es la ruta o el nombre de un archivo y no una descripción?</summary>
+    private static bool IsPath(string cell)
+    {
+        var c = Clean(cell);
+        if (c.Length == 0 || c.Contains("://")) return false;
+        var hasExtension = Regex.IsMatch(c, @"\.[A-Za-z][A-Za-z0-9]{1,4}$");
+        var separators = Regex.Matches(c, @"(?<=\S)[\\/](?=\S)").Count;
+        if (separators > 0) return hasExtension || separators >= 2;       // «Carpeta\Sub\archivo.docx», «a/b/c»; no «altas/bajas» ni «N/A»
+        return hasExtension && Regex.IsMatch(c, @"^[\w\-. ()]+\.(docx?|xlsx?|pptx?|pdf|md|txt|csv|png|jpe?g|zip|json|ya?ml)$", RegexOptions.IgnoreCase);
+    }
+
+    /// <summary>El identificador con el que empieza un título («10.4.1: Revisión diaria» → «10.4.1»), si lleva alguno.</summary>
+    public static string? LeadingId(string title)
+    {
+        var m = Regex.Match(title.TrimStart(), @"^([^\s:]{1,24}(?: / [^\s:]{1,24})?):\s");
+        return m.Success && m.Groups[1].Value.Any(char.IsDigit) ? m.Groups[1].Value.ToLowerInvariant() : null;
     }
 
     private static void Add(List<TaskCandidate> result, string raw, bool done, string? section)

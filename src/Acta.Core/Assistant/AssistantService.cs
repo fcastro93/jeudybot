@@ -7,6 +7,7 @@ using Acta.Core.Capture;
 using Acta.Core.Data;
 using Acta.Core.Indexing;
 using Acta.Core.Meetings;
+using Acta.Core.Tasks;
 
 namespace Acta.Core.Assistant;
 
@@ -47,7 +48,8 @@ public sealed partial class AssistantService(
         var reply = chat.Add(new ChatMessage
         {
             ThreadId = threadId, Role = "asistente", Text = "", ReplyTo = user.Id, State = MessageState.Working,
-            Kind = intent switch { Intent.Draft or Intent.Revision => MessageKind.Draft, Intent.Excerpts or Intent.Captures => MessageKind.Excerpts, Intent.Clip => MessageKind.Clip, _ => MessageKind.Answer },
+            Kind = intent switch { Intent.Draft or Intent.Revision => MessageKind.Draft, Intent.Excerpts or Intent.Captures => MessageKind.Excerpts, Intent.Clip => MessageKind.Clip,
+                Intent.TaskStatus or Intent.Choice => MessageKind.Action, Intent.Unclear => MessageKind.Notice, _ => MessageKind.Answer },
         });
         MessageChanged?.Invoke(reply);
 
@@ -63,7 +65,13 @@ public sealed partial class AssistantService(
                     case Intent.Captures: await ExcerptsAsync(threadId, user, reply, wantCaptures: true); break;
                     case Intent.Clip: await ClipAsync(threadId, user, reply); break;
                     case Intent.Board: BoardAnswer(user, reply); break;
-                    default: await AnswerAsync(threadId, user, reply); break;
+                    case Intent.TaskStatus: TaskStatusAnswer(threadId, user, reply); break;
+                    case Intent.Choice: ChoiceAnswer(threadId, user, reply); break;
+                    case Intent.Unclear: reply.Text = UnclearText; break;
+                    default:
+                        await AnswerAsync(threadId, user, reply);
+                        if (BoardStateLine(threadId, user.Text) is { } line) reply.Text = line + "\n\n" + reply.Text;
+                        break;
                 }
                 if (reply.State == MessageState.Working) reply.State = MessageState.Ready;
             }
@@ -93,7 +101,7 @@ public sealed partial class AssistantService(
     //  Intención
     // =====================================================================
 
-    private enum Intent { Answer, Draft, Revision, Excerpts, Captures, Clip, Board }
+    private enum Intent { Answer, Draft, Revision, Excerpts, Captures, Clip, Board, TaskStatus, Choice, Unclear }
 
     [GeneratedRegex(@"\b(prepara|preparame|redacta|redactame|escribe|escribeme|haz|hazme|arma|armame|genera|generame)\b.*\b(mensaje|correo|email|mail|nota|comunicado|respuesta para)\b")]
     private static partial Regex DraftRegex();
@@ -118,9 +126,12 @@ public sealed partial class AssistantService(
     {
         var n = SpanishText.Normalize(user.Text);
         if (DraftRegex().IsMatch(n)) return Intent.Draft;
-        if (BoardRegex().IsMatch(n)) return Intent.Board;
         var lastAssistant = chat.Messages(threadId).LastOrDefault(m => m.Role == "asistente" && m.Id < user.Id && m.State == MessageState.Ready);
+        if (PendingChoice(lastAssistant) is not null && n.Length < 60 && ChoiceReplyRegex().IsMatch(n.Trim())) return Intent.Choice;
         if (lastAssistant?.Kind == MessageKind.Draft && RevisionRegex().IsMatch(n) && n.Length < 160) return Intent.Revision;
+        if (TaskStatusCommand.LooksLikeStatusChange(user.Text)) return Intent.TaskStatus;
+        if (BoardRegex().IsMatch(n)) return Intent.Board;
+        if (BareCommandRegex().IsMatch(n.Trim())) return Intent.Unclear;
         if (ClipRegex().IsMatch(n)) return Intent.Clip;
         if (CaptureWordRegex().IsMatch(n) && Regex.IsMatch(n, @"\b(muestra|muestrame|ensena|ensename|dame|busca|buscame|ver|donde|cuando|pasame|trae)\b")) return Intent.Captures;
         if (ExcerptRegex().IsMatch(n)) return Intent.Excerpts;
@@ -159,6 +170,150 @@ public sealed partial class AssistantService(
             sb.Append("Tu carpeta de trabajo no tiene entradas en «.bitacora», así que no hay tareas que proponer desde ahí.");
         reply.Text = sb.ToString().Trim();
         SetData(reply, new AnswerData { Question = user.Text });
+    }
+
+    // ---------- Cambios de estado dichos en el chat ----------
+
+    [GeneratedRegex(@"^(si|claro|hazlo|hacelo|dale|ok|okay|vale|de acuerdo|adelante|correcto|confirmo|confirmado|procede|exacto|es[ae]|eso|no|cancela|cancelar|ningun[ao]|dejalo|(?:(?:la|el) )?(?:primer[ao]?|segund[ao]|tercer[ao]?|cuart[ao]|ultim[ao])|[1-4])\b")]
+    private static partial Regex ChoiceReplyRegex();
+
+    [GeneratedRegex(@"^(hazlo|hacelo|hazlo ya|dale|procede|adelante|ejecutalo|si|ok|okay|vale)[\s.,!]*(por favor)?[\s.,!]*$")]
+    private static partial Regex BareCommandRegex();
+
+    private const string UnclearText =
+        "¿Qué quieres que haga? Dime la tarea y el cambio, por ejemplo «el control 10.3.3 ya está terminado» o, con la tarea abierta, «márcala como en curso». " +
+        "También puedo crear tareas, preparar un mensaje o buscar en tus documentos y reuniones.";
+
+    private static TaskActionData? PendingChoice(ChatMessage? m) =>
+        m is { Kind: MessageKind.Action } && m.Data<TaskActionData>() is { Choices.Count: > 0 } data ? data : null;
+
+    private static string StatePhrase(string status) => status switch
+    {
+        TaskState.Done => "como hecha", TaskState.Blocked => "como bloqueada", TaskState.Pending => "como pendiente", _ => "en curso",
+    };
+
+    private static string Quote(string title) => "«" + SpanishText.Truncate(title, 80) + "»";
+
+    /// <summary>
+    /// «¿El control 10.3.3 ya está terminado?»: además de lo que digan los documentos, se dice cómo figura
+    /// en el tablero. Una pregunta nunca cambia el estado.
+    /// </summary>
+    private string? BoardStateLine(long threadId, string question)
+    {
+        if (!question.Contains('?')) return null;
+        var request = TaskStatusCommand.Parse(question.Replace("?", "").Replace("¿", ""), tasks.All(), TaskOf(threadId));
+        if (request is not { Targets.Count: 1 }) return null;
+        var task = request.Targets[0];
+        return $"En el tablero, {Quote(task.Title)} figura como {task.Status}." +
+               (task.Status == request.Status ? "" : " Si ya cambió, dímelo como afirmación (por ejemplo «ya está terminado») y lo actualizo.");
+    }
+
+    /// <summary>«El control 10.3.3 ya está terminado», «márcala como hecha»: cambia el estado en el tablero y lo dice.</summary>
+    private void TaskStatusAnswer(long threadId, ChatMessage user, ChatMessage reply)
+    {
+        var request = TaskStatusCommand.Parse(user.Text, tasks.All(), TaskOf(threadId));
+        if (request is null) { reply.Kind = MessageKind.Notice; reply.Text = UnclearText; return; }
+        FillAction(reply, request.Status, request.Targets, request.Candidates, request.Missing);
+    }
+
+    /// <summary>Respuesta («sí», «la segunda», «no») a la pregunta de a qué tarea aplicar el cambio.</summary>
+    private void ChoiceAnswer(long threadId, ChatMessage user, ChatMessage reply)
+    {
+        var asked = chat.Messages(threadId).LastOrDefault(m => m.Role == "asistente" && m.Id < user.Id && m.State == MessageState.Ready);
+        var data = PendingChoice(asked);
+        var n = SpanishText.Normalize(user.Text).Trim();
+        reply.Kind = MessageKind.Notice;
+        if (asked is null || data is null) { reply.Text = UnclearText; return; }
+        if (Regex.IsMatch(n, @"^(no|cancela|cancelar|ningun[ao]|dejalo)\b"))
+        {
+            data.Choices.Clear();
+            SetData(asked, data);
+            Publish(asked);
+            reply.Text = "De acuerdo, queda todo como estaba.";
+            return;
+        }
+        int? index = Regex.Match(n, @"\b(primer|segund|tercer|cuart|ultim)|^([1-4])\b") switch
+        {
+            { Success: true } m when m.Groups[2].Success => int.Parse(m.Groups[2].Value) - 1,
+            { Success: true } m => m.Groups[1].Value switch { "primer" => 0, "segund" => 1, "tercer" => 2, "cuart" => 3, _ => data.Choices.Count - 1 },
+            _ => data.Choices.Count == 1 ? 0 : null,
+        };
+        if (index is not { } i || i >= data.Choices.Count || tasks.Get(data.Choices[i].TaskId) is not { } task)
+        {
+            reply.Text = "Dime cuál: «la primera», «la segunda»… o pulsa su botón.";
+            return;
+        }
+        data.Choices.Clear();
+        SetData(asked, data);
+        Publish(asked);
+        reply.Kind = MessageKind.Action;
+        FillAction(reply, data.Status, [task], [], []);
+    }
+
+    /// <summary>Aplica el estado a las tareas identificadas y redacta lo ocurrido; lo dudoso queda como opciones.</summary>
+    private void FillAction(ChatMessage message, string status, IReadOnlyList<TaskItem> targets, IReadOnlyList<TaskItem> candidates, IReadOnlyList<string> missing)
+    {
+        var data = new TaskActionData { Status = status };
+        var same = new List<TaskItem>();
+        foreach (var target in targets)
+        {
+            if (tasks.Get(target.Id) is not { } task) continue;
+            if (task.Status == status) { same.Add(task); continue; }
+            data.Changes.Add(new TaskChange { TaskId = task.Id, Title = task.Title, Previous = task.Status });
+            task.Status = status;
+            tasks.Save(task);
+        }
+
+        var verb = status == TaskState.Done ? "Marqué" : "Dejé";
+        var sb = new StringBuilder();
+        if (data.Changes.Count == 1)
+            sb.AppendLine($"{verb} {Quote(data.Changes[0].Title)} {StatePhrase(status)} (estaba {data.Changes[0].Previous}).");
+        else if (data.Changes.Count > 1)
+        {
+            sb.AppendLine($"{verb} {data.Changes.Count} tareas {StatePhrase(status)}{(status == TaskState.InProgress ? "" : "s")}:");
+            foreach (var c in data.Changes) sb.AppendLine($"• {Quote(c.Title)} (estaba {c.Previous})");
+        }
+        foreach (var t in same) sb.AppendLine($"{Quote(t.Title)} ya estaba {status}; no cambié nada.");
+        foreach (var id in missing) sb.AppendLine($"No encontré en el tablero ninguna tarea «{id}».");
+        if (candidates.Count > 0)
+        {
+            data.Choices.AddRange(candidates.Select(t => new TaskChoice { TaskId = t.Id, Title = t.Title, Current = t.Status }));
+            sb.AppendLine(candidates.Count == 1
+                ? $"No estoy seguro de a qué tarea te refieres. ¿Es {Quote(candidates[0].Title)}? Responde «sí» o pulsa el botón y la dejo {StatePhrase(status)}."
+                : $"Hay varias tareas que coinciden. ¿Cuál dejo {StatePhrase(status)}? Pulsa una o responde «la primera», «la segunda»…");
+        }
+        if (sb.Length == 0)
+            sb.AppendLine("No encontré en el tablero la tarea a la que te refieres. Nómbrala por su título o su número, o ábrela y dímelo en su chat.");
+        if (status == TaskState.Done && data.Changes.Count > 0)
+            sb.AppendLine("Las tareas hechas se ocultan del tablero; se ven con «Mostrar hechas».");
+        message.Text = sb.ToString().Trim();
+        SetData(message, data);
+    }
+
+    /// <summary>El usuario eligió con un botón a qué tarea aplicar el cambio que había quedado en duda.</summary>
+    public void ChooseTask(long messageId, long taskId)
+    {
+        if (chat.Get(messageId) is not { } message || PendingChoice(message) is not { } data) return;
+        if (data.Choices.All(c => c.TaskId != taskId) || tasks.Get(taskId) is not { } task) return;
+        FillAction(message, data.Status, [task], [], []);
+        Publish(message);
+    }
+
+    /// <summary>Devuelve las tareas al estado que tenían antes del cambio hecho desde el chat.</summary>
+    public void UndoTaskAction(long messageId)
+    {
+        if (chat.Get(messageId) is not { } message || message.Data<TaskActionData>() is not { Undone: false, Changes.Count: > 0 } data) return;
+        foreach (var change in data.Changes)
+        {
+            if (tasks.Get(change.TaskId) is not { } task) continue;
+            task.Status = change.Previous;
+            tasks.Save(task);
+        }
+        data.Undone = true;
+        message.Text = message.Text.Replace("\nLas tareas hechas se ocultan del tablero; se ven con «Mostrar hechas».", "").Replace("\r", "") + "\n" +
+                       (data.Changes.Count == 1 ? $"Deshecho: vuelve a estar {data.Changes[0].Previous}." : "Deshecho: las tareas vuelven a su estado anterior.");
+        SetData(message, data);
+        Publish(message);
     }
 
     private static string Plural(int n, string one, string many) => n == 1 ? "1 " + one : $"{n} {many}";

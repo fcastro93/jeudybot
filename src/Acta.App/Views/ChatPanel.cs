@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
+using Acta.Core.Tasks;
 using Acta.Core;
 using Acta.Core.Assistant;
 using Acta.Core.Data;
@@ -245,7 +246,8 @@ public sealed partial class ChatPanel : UserControl
         else AddHost(m, null);
         if (atEnd) ScrollToEnd();
 
-        if (m is { Role: "asistente", Kind: MessageKind.Answer, State: MessageState.Ready } && _spoken.Add(m.Id) && _s.Settings.Current.SpeakAnswers && _s.Speech.IsReady)
+        if (m is { Kind: MessageKind.Action, State: MessageState.Ready }) _shell.RefreshTaskDetail();
+        if (m is { Role: "asistente", Kind: MessageKind.Answer or MessageKind.Action, State: MessageState.Ready } && _spoken.Add(m.Id) && _s.Settings.Current.SpeakAnswers && _s.Speech.IsReady)
             _ = SpeakAsync(m.Text);
     }
 
@@ -266,7 +268,8 @@ public sealed partial class ChatPanel : UserControl
         _input.Clear();
         _via = "texto";
 
-        if (LooksLikeTaskCommand(text))
+        // Un simple cambio de estado («márcala como hecha», «el control 10.3.3 ya está terminado») lo aplica el chat y se puede deshacer.
+        if (LooksLikeTaskCommand(text) && !TaskStatusCommand.IsStatusOnly(text, DateOnly.FromDateTime(DateTime.Today)))
         {
             // Dictado de tareas: se muestra lo entendido para revisarlo antes de guardar.
             var user = _s.Chat.Add(new ChatMessage { ThreadId = _thread.Id, Role = "usuario", Text = text, Via = via });
@@ -420,7 +423,7 @@ public sealed partial class ChatPanel : UserControl
 
         if (m.State == MessageState.Working && m.Kind != MessageKind.Clip)
         {
-            var what = m.Kind switch { MessageKind.Draft => "Preparando el borrador", MessageKind.Excerpts => "Buscando en las reuniones", _ => "Buscando en la bitácora, documentos y reuniones" };
+            var what = m.Kind switch { MessageKind.Draft => "Preparando el borrador", MessageKind.Excerpts => "Buscando en las reuniones", MessageKind.Action => "Actualizando el tablero", _ => "Buscando en la bitácora, documentos y reuniones" };
             body.Add(Ui.Row(10, new ProgressBar { IsIndeterminate = true, Width = 60 }.VCenter(), Ui.Muted(what + "… Puedes seguir escribiendo.", 12.5)), 4);
             return body;
         }
@@ -432,9 +435,36 @@ public sealed partial class ChatPanel : UserControl
             case MessageKind.Draft: RenderDraft(body, m); break;
             case MessageKind.Excerpts: RenderExcerpts(body, m); break;
             case MessageKind.Clip: RenderClip(body, m); break;
+            case MessageKind.Action: RenderAction(body, m); break;
             default: body.Add(Ui.Notice(m.Text, m.Text.StartsWith("No ") ? "warn" : "info"), 4); break;
         }
         return body;
+    }
+
+    /// <summary>Un cambio de estado hecho desde el chat: se puede deshacer, o elegir la tarea si quedó en duda.</summary>
+    private void RenderAction(StackPanel body, ChatMessage m)
+    {
+        var data = m.Data<TaskActionData>() ?? new TaskActionData();
+        body.Add(Ui.Selectable(m.Text, 13.5));
+        if (data.Choices.Count > 0)
+        {
+            var choices = Ui.Col(4);
+            foreach (var choice in data.Choices)
+            {
+                var id = choice.TaskId;
+                var button = Ui.Btn(SpanishText.Truncate(choice.Title, 60), () => _s.Assistant.ChooseTask(m.Id, id), "Btn", null, $"{choice.Title} (ahora: {choice.Current})");
+                button.HorizontalAlignment = HorizontalAlignment.Left;
+                choices.Add(button);
+            }
+            body.Add(choices, 8);
+        }
+        if (data.Changes.Count > 0)
+        {
+            var first = data.Changes[0].TaskId;
+            body.Add(Ui.Row(6,
+                data.Undone ? null : Ui.Btn("Deshacer", () => _s.Assistant.UndoTaskAction(m.Id), "Btn", null, "Devuelve la tarea al estado que tenía"),
+                data.Changes.Count == 1 ? Ui.Btn("Abrir la tarea", () => _shell.OpenTask(first), "BtnGhost") : null), 8);
+        }
     }
 
     private void RenderAnswer(StackPanel body, ChatMessage m)

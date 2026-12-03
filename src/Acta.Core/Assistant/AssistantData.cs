@@ -98,3 +98,29 @@ public sealed class ClipData
     /// <summary>Por qué no se puede exportar (p. ej. el medio ya se borró).</summary>
     public string? Problem { get; set; }
 }
+
+/// <summary>Una tarea a la que el chat cambió el estado, con el estado anterior para poder deshacerlo.</summary>
+public sealed class TaskChange
+{
+    public long TaskId { get; set; }
+    public string Title { get; set; } = "";
+    public string Previous { get; set; } = "";
+}
+
+/// <summary>Una tarea posible cuando no quedó claro a cuál se refería el mensaje.</summary>
+public sealed class TaskChoice
+{
+    public long TaskId { get; set; }
+    public string Title { get; set; } = "";
+    public string Current { get; set; } = "";
+}
+
+public sealed class TaskActionData
+{
+    /// <summary>El estado pedido.</summary>
+    public string Status { get; set; } = "";
+    public List<TaskChange> Changes { get; set; } = [];
+    /// <summary>Opciones pendientes de elegir (con un botón cada una, o respondiendo «sí» o «la segunda»).</summary>
+    public List<TaskChoice> Choices { get; set; } = [];
+    public bool Undone { get; set; }
+}

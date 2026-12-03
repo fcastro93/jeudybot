@@ -68,6 +68,18 @@ No se toman como tareas las listas de otros apartados (descripciones, trabajo ya
 
 También puedes preguntar en el chat «¿qué tareas tengo?» o «¿están cargadas las tareas de la bitácora?»: responde con lo que hay en el tablero y con lo que queda por añadir.
 
+### Una tarea con varios pasos
+
+Si lo encontrado son partes de un mismo trabajo (por ejemplo, los controles de una auditoría), no hace falta tener una tarea por cada una:
+
+- En **Revisar y añadir…**, marca «Son partes de un mismo trabajo: añadirlas como pasos de una sola tarea» y ponle nombre. Entran como subtareas de esa tarea. La casilla de debajo reúne ahí también las que ya habías añadido sueltas desde la carpeta de trabajo (y les deja un título legible si era la ruta de un archivo).
+- Para las que ya están sueltas en el tablero, usa **Unir tareas…** (junto a «Agrupar por»): eliges cuáles y la tarea que las reúne.
+- Si una entrada de bitácora lleva `tarea:` y `titulo_tarea:` en el encabezado, sus casillas se proponen directamente como pasos de esa tarea.
+
+### Cambiar el estado desde el chat
+
+Dilo o escríbelo como afirmación: «el control 10.3.3 ya está terminado», «ya terminé el informe de Ana», «esto está bloqueado» o, con la tarea abierta, «márcala como en curso». El chat cambia el estado, dice cuál era antes y deja un botón **Deshacer**. Si varias tareas coinciden, pregunta cuál. Una pregunta («¿ya está terminado?») no cambia nada: responde y dice cómo figura en el tablero.
+
 ### Para que Claude Code escriba la bitácora en este formato
 
 Copia este bloque en el `CLAUDE.md` de tu carpeta de trabajo:
@@ -75,18 +87,30 @@ Copia este bloque en el `CLAUDE.md` de tu carpeta de trabajo:
 ```markdown
 ## Bitácora
 
-Al terminar cada sesión de trabajo, añade una entrada en `.bitacora/AAAA-MM-DD-tema.md` con este encabezado:
+Lleva la bitácora en `.bitacora/`, un archivo por sesión de trabajo: `.bitacora/AAAA-MM-DD-tema.md`.
 
-    ---
-    fecha: AAAA-MM-DD
-    tarea: <clave, por ejemplo T-001>
-    titulo_tarea: <título de la tarea>
-    cliente: <cliente>
-    proyecto: <proyecto>
-    sesion_claude: <id de esta sesión>
-    ---
+Reglas:
 
-y tres apartados: `## Qué se pidió`, `## Qué se hizo` y `## Por qué`. Si quedan cosas por hacer, añade `## Pendientes` con una casilla por tarea (`- [ ] …`) y marca `- [x]` las que se vayan cerrando.
+1. **Una tarea por encargo, no por paso.** Un encargo grande (por ejemplo «Evidencias del requisito 10») es UNA tarea con una clave fija (por ejemplo `REQ-10`). Sus partes (cada control, cada entregable) son pasos de esa tarea, no tareas nuevas. Usa siempre la misma clave y el mismo título en todas las entradas de ese encargo.
+2. Cada entrada empieza con este encabezado:
+
+       ---
+       fecha: AAAA-MM-DD
+       tarea: <clave del encargo, por ejemplo REQ-10>
+       titulo_tarea: <título del encargo, siempre igual>
+       cliente: <cliente>
+       proyecto: <proyecto>
+       sesion_claude: <id de esta sesión de Claude Code>
+       ---
+
+3. Después, estos apartados, con estos títulos exactos:
+   - `## Qué se pidió`
+   - `## Qué se hizo`
+   - `## Por qué` (la razón de cada decisión; si no la sabes, escribe «No documentado», no la inventes)
+   - `## Pasos` con una casilla por paso del encargo: `- [ ] 10.3.3: Descripción corta del paso` si falta y `- [x] 10.3.3: …` si está terminado. Empieza cada paso con su número o clave y describe qué hay que hacer; no pongas la ruta de un archivo como texto del paso.
+4. En cada entrada nueva repite la lista completa de pasos con su estado actual (vale el de la entrada más reciente).
+5. En `contexto-proyecto.md` describe el proyecto, pero no repitas ahí la lista de pasos en tablas con columna «Estado» ni en apartados «Pendientes»: el estado de los pasos vive en la bitácora.
+6. No borres ni reescribas entradas anteriores.
 ```
 
 ## Cómo se distingue lo pedido, lo hecho y la razón

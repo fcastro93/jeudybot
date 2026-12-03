@@ -181,6 +181,9 @@ public sealed class MainWindow : Window
         }
     }
 
+    /// <summary>Vuelve a dibujar la ficha de la tarea abierta (el chat le cambió el estado).</summary>
+    public void RefreshTaskDetail() => _board.RefreshDetail();
+
     public void OpenTask(long id)
     {
         Navigate("tablero");
