@@ -122,10 +122,11 @@ public static class Dialogs
 /// <summary>Muestra un texto largo (por ejemplo, una respuesta de Claude Code citada en el chat) para leerlo y copiarlo.</summary>
 public sealed class TextDialog : DialogWindow
 {
-    public TextDialog(string title, string heading, string text, Window? owner, Action? readAloud = null) : base(title, 780, owner)
+    public TextDialog(string title, string heading, string text, Window? owner, Action? readAloud = null) : base(title, 860, owner)
     {
-        SetBody(Ui.Col(10, Ui.Muted(heading, 12.5), Ui.Selectable(text, 13.5)));
-        if (readAloud is null) SetFooter(Ui.Btn("Copiar", () => Ui.CopyText(text)), CancelButton("Cerrar"));
-        else SetFooter(Ui.Btn("Leer en voz alta", readAloud), Ui.Btn("Copiar", () => Ui.CopyText(text)), CancelButton("Cerrar"));
+        SetBody(Ui.Col(10, Ui.Muted(heading, 12.5), Rich.View(text, 13.5, maxTableColumns: 6)));
+        var copy = Ui.Btn("Copiar", () => Ui.CopyText(Core.Formatting.Markdown.ToPlain(text)));
+        if (readAloud is null) SetFooter(copy, CancelButton("Cerrar"));
+        else SetFooter(Ui.Btn("Leer en voz alta", readAloud), copy, CancelButton("Cerrar"));
     }
 }

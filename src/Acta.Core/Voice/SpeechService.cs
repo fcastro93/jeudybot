@@ -49,6 +49,9 @@ public sealed partial class SpeechService : IDisposable
     }
 
     public SpeechState State { get; private set; } = SpeechState.Idle;
+
+    /// <summary>Tamaño (en caracteres) de cada parte en que se prepara una lectura larga.</summary>
+    public int PartLength { get; set; } = 1200;
     public event Action? StateChanged;
 
     // ---------- Voces disponibles ----------
@@ -171,27 +174,43 @@ public sealed partial class SpeechService : IDisposable
     /// <summary>Lee el texto en voz alta. Devuelve cuando termina o cuando se detiene.</summary>
     public async Task SpeakAsync(string text, CancellationToken ct = default)
     {
-        var clean = CleanForSpeech(text);
-        if (clean.Length == 0) return;
+        // Un texto largo se prepara por partes: mientras suena una, se sintetiza la siguiente.
+        var parts = Formatting.SpeechText.Parts(CleanForSpeech(text), PartLength);
+        if (parts.Count == 0) return;
         Stop();
         var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         lock (_gate) _current = cts;
-        var wav = _paths.NewTempFile(".wav");
+        var files = parts.Select(_ => _paths.NewTempFile(".wav")).ToList();
+        async Task<string> Prepare(int i)
+        {
+            await SynthesizeAsync(parts[i], files[i], cts.Token);
+            return files[i];
+        }
+        Task<string>? next = null;
         try
         {
-            await SynthesizeAsync(clean, wav, cts.Token);
-            await PlayFileAsync(wav, cts.Token);
+            next = Prepare(0);
+            for (var i = 0; i < parts.Count; i++)
+            {
+                var wav = await next;
+                next = i + 1 < parts.Count ? Prepare(i + 1) : null;
+                await PlayFileAsync(wav, cts.Token, keepState: true);
+                cts.Token.ThrowIfCancellationRequested();
+            }
         }
         catch (OperationCanceledException) { }
         finally
         {
-            lock (_gate) if (_current == cts) _current = null;
-            try { File.Delete(wav); } catch { }
+            bool mine;
+            lock (_gate) { mine = _current == cts; if (mine) _current = null; }
+            if (mine) SetState(SpeechState.Idle);      // si no, ya empezó otra lectura y el estado es suyo
+            if (next is not null) { try { await next; } catch { } }
+            foreach (var f in files) { try { File.Delete(f); } catch { } }
         }
     }
 
     /// <summary>Reproduce un WAV por la salida elegida para la app.</summary>
-    public async Task PlayFileAsync(string wavPath, CancellationToken ct = default)
+    public async Task PlayFileAsync(string wavPath, CancellationToken ct = default, bool keepState = false)
     {
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         WasapiOut output;
@@ -220,7 +239,7 @@ public sealed partial class SpeechService : IDisposable
             lock (_gate) { if (_out == output) { _out = null; _reader = null; } }
             try { output.Dispose(); } catch { }
             reader.Dispose();
-            SetState(SpeechState.Idle);
+            if (!keepState) SetState(SpeechState.Idle);
         }
     }
 
@@ -251,17 +270,8 @@ public sealed partial class SpeechService : IDisposable
         StateChanged?.Invoke();
     }
 
-    [GeneratedRegex(@"\[(\d+)\]|[*_`#>]+|https?://\S+")]
-    private static partial Regex SpeechNoise();
-
-    /// <summary>Quita marcas de formato y números de cita para que la lectura suene natural.</summary>
-    public static string CleanForSpeech(string text)
-    {
-        var t = SpeechNoise().Replace(text, " ");
-        t = Regex.Replace(t, @"^\s*[-•]\s+", "", RegexOptions.Multiline);
-        t = Regex.Replace(t, @"\s+", " ").Trim();
-        return t.Length > 1800 ? t[..1800] : t;
-    }
+    /// <summary>El texto como se dice en voz alta: sin formato ni citas, y con los números de control deletreados.</summary>
+    public static string CleanForSpeech(string text) => Formatting.Markdown.ToSpeech(text);
 
     public void Dispose() => Stop();
 }

@@ -376,7 +376,7 @@ public sealed class RecordedMeetingPanel : UserControl, IDisposable
                 if (summary.Agreements.Count + summary.Decisions.Count + summary.Pending.Count == 0)
                     block.Add(Ui.Muted("No se detectaron acuerdos, decisiones ni pendientes explícitos.", 12.5));
             }
-            else if (!string.IsNullOrEmpty(analysis.RawText)) block.Add(Ui.Selectable(analysis.RawText, 13.5));
+            else if (!string.IsNullOrEmpty(analysis.RawText)) block.Add(Rich.View(analysis.RawText));
             col.Add(block);
             if (analysis != analyses.Take(4).Last()) col.Add(Ui.Separator(4, 4));
         }

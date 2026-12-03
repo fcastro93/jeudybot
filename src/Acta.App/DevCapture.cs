@@ -68,6 +68,39 @@ public static class DevCapture
             s.Assistant.UndoTaskAction(changed.Id);
             foreach (var id in twins) s.Tasks.Delete(id);
             s.Chat.ClearThread(thread.Id);
+
+            // Una respuesta con formato: negritas, lista, tabla estrecha y tabla ancha (que en el chat va por fichas).
+            const string formatted = """
+                Lo último que respondió Claude (03/12/2026 13:04) [1]:
+
+                Quedan **cuatro puntos** abiertos del informe; el resto ya tiene evidencia.
+
+                1. **EV-2.1.a y EV-2.1.b:** falta el acuse firmado de cada responsable.
+                2. **EV-2.2:** falta la captura del panel con los seis campos.
+                   - el panel de `alertas` ya está exportado
+                3. **EV-4.2.1.a:** el análisis debe quedar aprobado.
+
+                | Punto | Estado | Qué falta |
+                |-------|--------|-----------|
+                | EV-2.1.a | En proceso | Acuse firmado de cada responsable |
+                | EV-2.2 | Pendiente | Captura del panel |
+
+                | Punto | Entregable | Estado | Responsable | Evidencia |
+                |-------|------------|--------|-------------|-----------|
+                | EV-4.2.1.a | Sí | En proceso | Ana | Acta de aprobación del análisis |
+                | EV-6.3.a | No | Pendiente | Luis | Lista de accesos de administración |
+
+                Es un resumen: pulsa la fuente para ver o escuchar la respuesta completa.
+                """;
+            s.Chat.Add(new ChatMessage { ThreadId = thread.Id, Role = "usuario", Text = "¿Qué fue lo último que respondió Claude?", Via = "voz" });
+            s.Chat.Add(new ChatMessage { ThreadId = thread.Id, Role = "asistente", Kind = MessageKind.Answer, State = MessageState.Ready, Text = formatted });
+            main.Chat.Reload();
+            await Shot("chat-respuesta-con-formato");
+            var whole = new TextDialog("Conversación con Claude Code", "Conversación con Claude Code «Evidencias del informe», respuesta del 03/12/2026 13:04", formatted + "\n\n## Detalle\n\n> Nota: los nombres son de ejemplo.\n\n```\ndotnet test --filter Unidad\n```", main);
+            whole.Show();
+            await Shot("respuesta-completa-de-claude", whole);
+            whole.Close();
+            s.Chat.ClearThread(thread.Id);
             foreach (var q in new[] { "¿Qué cambió en el punto B?", "¿Por qué se hizo así?" })
             {
                 s.Assistant.Send(thread.Id, q, q.StartsWith("¿Por") ? "voz" : "texto");

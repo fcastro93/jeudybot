@@ -145,6 +145,19 @@ public class JourneyTests(ITestOutputHelper output)
         await interrupted.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
         Assert.Equal(SpeechState.Idle, speech.State);
         Assert.True(sw.Elapsed.TotalSeconds < 3, "Detener no cortó la lectura.");
+
+        // Una lectura larga se prepara por partes y suena seguida: no pasa por «parada» entre una y otra.
+        speech.PartLength = 30;
+        var idles = 0;
+        speech.StateChanged += () => { if (speech.State == SpeechState.Idle) idles++; };
+        var wavsBefore = Directory.GetFiles(app.Env.Paths.Temp, "*.wav").Length;
+        sw.Restart();
+        await speech.SpeakAsync("El control **10.2.1** sigue abierto. Falta la evidencia. Y nada más.").WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        output.WriteLine($"Lectura en tres partes: {sw.Elapsed.TotalSeconds:0.0} s, paradas: {idles}");
+        Assert.Equal(1, idles);
+        Assert.Equal(SpeechState.Idle, speech.State);
+        Assert.True(sw.Elapsed.TotalSeconds > 3, "Las tres partes terminaron demasiado pronto para haberse reproducido.");
+        Assert.Equal(wavsBefore, Directory.GetFiles(app.Env.Paths.Temp, "*.wav").Length);
     }
 
     [Fact]

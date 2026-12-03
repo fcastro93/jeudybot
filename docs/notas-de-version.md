@@ -1,5 +1,11 @@
 Acta para Windows de 64 bits.
 
+**Novedades de la 0.1.6**
+
+- El chat muestra las respuestas con formato: negritas, listas y tablas de verdad, en vez de asteriscos y barras. Las tablas anchas se ven como fichas, una por fila. «Copiar» copia el texto limpio.
+- Al leer en voz alta, los números de control («10.2.1.a») se dicen «10 punto 2 punto 1 punto a» y ya no como fechas; las listas numeradas se leen «primero, segundo…», las tablas fila a fila con el nombre de cada columna, y de una ruta solo se dice el nombre del archivo.
+- Una respuesta larga se lee entera en voz alta (antes se cortaba tras unos dos minutos).
+
 **Novedades de la 0.1.5**
 
 - También se leen las conversaciones de Claude Code abiertas en una carpeta superior (por ejemplo, la carpeta de usuario) cuando trabajan con tu carpeta de trabajo.

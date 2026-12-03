@@ -9,6 +9,7 @@ using Acta.Core.Tasks;
 using Acta.Core;
 using Acta.Core.Assistant;
 using Acta.Core.Data;
+using Acta.Core.Formatting;
 using Acta.Core.Indexing;
 using Acta.Core.Meetings;
 using Acta.Core.Voice;
@@ -447,7 +448,7 @@ public sealed partial class ChatPanel : UserControl
     private void RenderAction(StackPanel body, ChatMessage m)
     {
         var data = m.Data<TaskActionData>() ?? new TaskActionData();
-        body.Add(Ui.Selectable(m.Text, 13.5));
+        body.Add(Rich.View(m.Text));
         if (data.Choices.Count > 0)
         {
             var choices = Ui.Col(4);
@@ -472,7 +473,7 @@ public sealed partial class ChatPanel : UserControl
     private void RenderAnswer(StackPanel body, ChatMessage m)
     {
         var data = m.Data<AnswerData>() ?? new AnswerData();
-        body.Add(Ui.Selectable(m.Text, 13.5));
+        body.Add(Rich.View(m.Text));
         if (data.Missing is not null)
         {
             var notice = Ui.Col(6, Ui.Text(data.Missing, 12.5), data.Verified is null ? null : Ui.Muted(data.Verified, 12));
@@ -488,7 +489,7 @@ public sealed partial class ChatPanel : UserControl
             body.Add(sources, 10);
         }
         var actions = Ui.Row(0,
-            Ui.IconBtn(Glyph.Copy, "Copiar la respuesta", () => { if (Ui.CopyText(m.Text)) _shell.Toast("Respuesta copiada.", "ok"); }),
+            Ui.IconBtn(Glyph.Copy, "Copiar la respuesta", () => { if (Ui.CopyText(Markdown.ToPlain(m.Text))) _shell.Toast("Respuesta copiada.", "ok"); }),
             _s.Speech.IsReady ? Ui.IconBtn(Glyph.Volume, "Leer en voz alta", () => _ = SpeakAsync(m.Text)) : null,
             Ui.Muted(data.UsedModel ? "Redactado con el modelo local" : "Extractos tal como están en las fuentes", 11).VCenter().M(6, 0));
         body.Add(actions, 4);
@@ -521,7 +522,7 @@ public sealed partial class ChatPanel : UserControl
             var passage = _s.Indexer.SessionPassage(source.SourceId, locator);
             var whole = passage.Length > 0 ? passage : source.Excerpt;
             new TextDialog("Conversación con Claude Code", source.Citation, whole, Window.GetWindow(this),
-                _s.Speech.IsReady ? () => _ = SpeakAsync(AssistantService.PlainText(whole)) : null).ShowDialog();
+                _s.Speech.IsReady ? () => _ = SpeakAsync(whole) : null).ShowDialog();
             return;
         }
         if (source.FilePath is not null && _s.Indexer.FullPath(source.FilePath) is { } full && File.Exists(full)) { Ui.OpenExternal(full); return; }

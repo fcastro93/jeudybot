@@ -151,9 +151,13 @@ public class ClaudeSessionTests
         await s.Assistant.WhenIdleAsync();
         var whole = s.Chat.Get(reply.Id)!.Text;
         Assert.Contains("servidor número 30", whole);
-        Assert.Contains("Sub-Requisito 10.1 — Procesos y mecanismos.", whole);
-        Assert.DoesNotContain("**", whole);
-        Assert.DoesNotContain("##", whole);
+        // En pantalla se dibuja con su formato; en voz alta va sin marcas y con los números de control deletreados.
+        Assert.Contains("## Sub-Requisito 10.1 — Procesos y mecanismos", whole);
+        var spoken = Acta.Core.Voice.SpeechService.CleanForSpeech(whole);
+        Assert.Contains("Sub-Requisito 10 punto 1 — Procesos y mecanismos.", spoken);
+        Assert.Contains("10 punto 6 punto 30 — Falta", spoken);
+        Assert.DoesNotContain("**", spoken);
+        Assert.DoesNotContain("#", spoken);
 
         // Preguntar por un tema sigue siendo una búsqueda normal.
         (_, reply) = s.Assistant.Send(thread.Id, "¿Qué dijo Claude sobre el control 10.1.2.b?");

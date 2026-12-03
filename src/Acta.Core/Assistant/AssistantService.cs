@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using Acta.Core.Ai;
 using Acta.Core.Capture;
 using Acta.Core.Data;
+using Acta.Core.Formatting;
 using Acta.Core.Indexing;
 using Acta.Core.Meetings;
 using Acta.Core.Tasks;
@@ -183,21 +184,6 @@ public sealed partial class AssistantService(
     [GeneratedRegex(ClaudeName + @".*\b(ultim[oa]s?|recien|acaba de|ahora mismo)\b|\b(ultim[oa]s?|recien|acaba de)\b.*" + ClaudeName + @"|^(por favor,? )?(lee|leeme|leer|resume|resumeme|resumir)\b(?!.*\b(sobre|acerca)\b).*" + ClaudeName)]
     private static partial Regex ClaudeLastRegex();
 
-    /// <summary>Quita el formato de Markdown para que el texto se lea bien en pantalla y en voz alta.</summary>
-    public static string PlainText(string markdown)
-    {
-        var t = markdown.Replace("\r", "");
-        t = Regex.Replace(t, @"```[\s\S]*?```", " (bloque de código omitido) ");
-        t = Regex.Replace(t, @"^\s*\|?[\s:\-|]+\|?\s*$", "", RegexOptions.Multiline);          // separadores de tabla
-        t = Regex.Replace(t, @"^\s*\|(.+?)\|?\s*$", m => string.Join(", ", m.Groups[1].Value.Split('|').Select(c => c.Trim()).Where(c => c.Length > 0)) + ".", RegexOptions.Multiline);
-        t = Regex.Replace(t, @"^\s{0,3}#{1,6}\s*(.+)$", "$1.", RegexOptions.Multiline);
-        t = Regex.Replace(t, @"!?\[([^\]]*)\]\([^)]*\)", "$1");
-        t = Regex.Replace(t, @"(\*\*|__|~~|`)", "");
-        t = Regex.Replace(t, @"^\s*[-*+]\s+", "• ", RegexOptions.Multiline);
-        t = Regex.Replace(t, @"\.\.(?=\s|$)", ".");
-        return Regex.Replace(t, @"\n{3,}", "\n\n").Trim();
-    }
-
     private async Task ClaudeLastAsync(ChatMessage user, ChatMessage reply)
     {
         try { await indexer.ScanAsync(); } catch (Exception ex) { Log.Warn("Conversaciones de Claude Code: " + ex.Message); }
@@ -211,7 +197,7 @@ public sealed partial class AssistantService(
         }
         var n = SpanishText.Normalize(user.Text);
         var when = last.Locator.Replace("respuesta del ", "");
-        var plain = PlainText(last.Text);
+        var full = last.Text.Replace("\r", "").Trim();
         var wantsSummary = Regex.IsMatch(n, @"\b(resum|en corto|breve|en pocas palabras|lo importante|lo principal)");
         var wantsAll = !wantsSummary && Regex.IsMatch(n, @"\b(complet[oa]|enter[oa]|tod[oa]|literal|tal cual|palabra por palabra)\b|^(por favor,? )?(lee|leeme|leer)\b");
         var data = new AnswerData { Question = user.Text };
@@ -219,26 +205,26 @@ public sealed partial class AssistantService(
         {
             N = 1, Kind = FileKind.Session, Class = ChunkClass.Other, FilePath = last.File.Path, SourceType = ChunkSource.File, SourceId = last.File.Id,
             Citation = $"Conversación con Claude Code{(string.IsNullOrWhiteSpace(last.File.Meta.Title) ? "" : $" «{SpanishText.Truncate(last.File.Meta.Title!, 60)}»")}, {last.Locator}",
-            Excerpt = SpanishText.Truncate(plain, 320),
+            Excerpt = SpanishText.Truncate(Markdown.ToPlain(full), 320),
         });
 
         string body;
         var model = settings.Current.ChatModel;
-        if (!wantsAll && plain.Length > 900 && !string.IsNullOrEmpty(model) && await ollama.IsRunningAsync())
+        if (!wantsAll && full.Length > 900 && !string.IsNullOrEmpty(model) && await ollama.IsRunningAsync())
         {
             // Una respuesta larga se cuenta en corto con el modelo local; la completa sigue a un clic en la fuente.
             using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(3));
-            var source = plain.Length > 12000 ? plain[..12000] : plain;
+            var source = full.Length > 12000 ? full[..12000] : full;
             var summary = OllamaClient.StripThinking(await ollama.ChatAsync(model,
-                [new("system", "Resumes en español, con fidelidad y sin inventar nada, la respuesta que dio un asistente de programación. Di primero la conclusión y luego los puntos concretos (números, nombres, qué falta). Máximo 8 frases, en texto corrido, sin Markdown."),
+                [new("system", "Resumes en español, con fidelidad y sin inventar nada, la respuesta que dio un asistente de programación. Empieza con la conclusión en una o dos frases. Después, en una lista con guiones (una línea por punto, ocho como máximo), los puntos concretos: números de control, nombres y qué falta. Pon en negrita solo el identificador de cada punto. No uses títulos ni tablas."),
                  new("user", source)], maxTokens: 500, temperature: 0.2, ct: cts.Token)).Trim();
-            if (summary.Length > 0) { body = "En resumen: " + summary + " [1]\n\nEs un resumen; pulsa la fuente para ver o escuchar la respuesta completa, o pídeme «léemela completa»."; data.UsedModel = true; }
-            else body = SpanishText.Truncate(plain, 1500) + " [1]";
+            if (summary.Length > 0) { body = summary + "\n\nEs un resumen: pulsa la fuente para ver o escuchar la respuesta completa, o pídeme «léemela completa»."; data.UsedModel = true; }
+            else body = Markdown.Head(full, 1500);
         }
-        else if (wantsAll || plain.Length <= 1500) body = plain + " [1]";
-        else body = SpanishText.Truncate(plain, 1500) + " [1]\n\nLa respuesta sigue. Pulsa la fuente para verla o escucharla entera, o pídeme «léemela completa».";
+        else if (wantsAll || full.Length <= 1500) body = full;
+        else body = Markdown.Head(full, 1500) + "\n\nLa respuesta sigue. Pulsa la fuente para verla o escucharla entera, o pídeme «léemela completa».";
 
-        reply.Text = $"Lo último que respondió Claude ({when}):\n\n{body}";
+        reply.Text = $"Lo último que respondió Claude ({when}) [1]:\n\n{body}";
         SetData(reply, data);
     }
 

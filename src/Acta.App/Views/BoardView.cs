@@ -681,7 +681,7 @@ public sealed class BoardView : UserControl
             foreach (var c in clarifications)
             {
                 var item = c;
-                section.Add(Ui.Card(Ui.Col(4, Ui.Text(c.Question, 12.5, bold: true), Ui.Selectable(c.Answer, 12.5),
+                section.Add(Ui.Card(Ui.Col(4, Ui.Text(c.Question, 12.5, bold: true), Rich.View(c.Answer, 12.5),
                     Ui.Grid("*,auto", "auto", Ui.Muted($"{c.Created:dd/MM/yyyy} · {c.Provenance}", 11),
                         Ui.IconBtn(Glyph.Delete, "Eliminar esta aclaración", () =>
                         {
