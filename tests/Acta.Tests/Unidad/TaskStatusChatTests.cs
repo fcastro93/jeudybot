@@ -42,6 +42,16 @@ public class TaskStatusChatTests
     [InlineData("el 10.3.3 está en curso", TaskState.InProgress)]
     [InlineData("el 10.3.3 quedó bloqueado por falta de acceso", TaskState.Blocked)]
     [InlineData("el 10.3.3 todavía no está terminado", TaskState.Pending)]
+    [InlineData("Marque la 10.3.3 como terminada.", TaskState.Done)]
+    [InlineData("Marqué la 10.3.3 como terminada", TaskState.Done)]
+    [InlineData("Marcar la 10.3.3 como terminada", TaskState.Done)]
+    [InlineData("¿Puedes marcar la 10.3.3 como terminada?", TaskState.Done)]
+    [InlineData("quiero que marques la 10.3.3 como hecha", TaskState.Done)]
+    [InlineData("10.3.3 terminada", TaskState.Done)]
+    [InlineData("Cierre la 10.3.3", TaskState.Done)]
+    [InlineData("dar por cerrada la 10.3.3", TaskState.Done)]
+    [InlineData("Ponga el 10.3.3 en curso", TaskState.InProgress)]
+    [InlineData("Deje la 10.3.3 como bloqueada", TaskState.Blocked)]
     public void Una_afirmacion_o_una_orden_con_el_numero_cambia_esa_tarea(string text, string status)
     {
         using var app = new ExampleApp();
@@ -64,6 +74,9 @@ public class TaskStatusChatTests
     [InlineData("Prepárame un mensaje para mi jefe sobre lo que ya está terminado")]
     [InlineData("crea una tarea para dejar lista la presentación")]
     [InlineData("qué tareas tengo pendientes")]
+    [InlineData("Necesito el entregable del 10.3.3 terminado para el viernes")]
+    [InlineData("explícame por qué el 10.3.3 está pendiente")]
+    [InlineData("¿Cómo marco la 10.3.3 como terminada?")]
     public void Las_preguntas_y_los_demas_pedidos_no_cambian_nada(string text) =>
         Assert.False(TaskStatusCommand.LooksLikeStatusChange(text));
 
@@ -111,7 +124,11 @@ public class TaskStatusChatTests
         Assert.True(undone.Data<TaskActionData>()!.Undone);
         Assert.Contains("Deshecho", undone.Text);
 
-        // Con la tarea abierta basta el pronombre o nada.
+        // Con la tarea abierta basta el pronombre o nada, en cualquier forma del verbo.
+        await Say(app, thread.Id, "Márquela como terminada.", "voz");
+        Assert.Equal(TaskState.Done, s.Tasks.Get(control.Id)!.Status);
+        await Say(app, thread.Id, "reábrala");
+        Assert.Equal(TaskState.Pending, s.Tasks.Get(control.Id)!.Status);
         await Say(app, thread.Id, "márcala como en curso");
         Assert.Equal(TaskState.InProgress, s.Tasks.Get(control.Id)!.Status);
         await Say(app, thread.Id, "esto está bloqueado");

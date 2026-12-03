@@ -269,7 +269,8 @@ public sealed class SettingsView : UserControl
 
         // Carpeta de trabajo
         var indexed = 0;
-        try { indexed = _services.Indexer.Files().Count; } catch { }
+        var sessions = 0;
+        try { indexed = _services.Indexer.WorkFileCount(); sessions = _services.Indexer.SessionCount(); } catch { }
         var changeWork = Ui.AsyncBtn("Cambiar…", async () =>
         {
             var picked = Ui.PickFolder(owner, "Elige tu carpeta de trabajo", workFolder);
@@ -294,6 +295,22 @@ public sealed class SettingsView : UserControl
             workFolder is null ? Ui.Notice("No hay carpeta de trabajo elegida.", "warn") : Ui.Selectable(workFolder, 13),
             Ui.Notice($"Solo lectura: Acta nunca crea, cambia ni borra nada en esta carpeta. Ahora hay {indexed} archivos indexados.", "info"),
             Ui.Wrap(8, changeWork, workFolder is null ? null : rescan, workFolder is null ? null : Ui.Ghost("Abrir en el Explorador", () => Ui.RevealInExplorer(workFolder), Glyph.Open)));
+
+        // Conversaciones de Claude Code
+        var readSessions = Ui.Check("Leer también las conversaciones de Claude Code de esta carpeta", Settings.ReadClaudeSessions, async v =>
+        {
+            _services.Settings.Update(s => s.ReadClaudeSessions = v);
+            _services.Indexer.IncludeClaudeSessions = v;
+            if (workFolder is not null) await _services.Indexer.StartAsync(workFolder);
+            _shell.Toast(v ? $"Conversaciones de Claude Code leídas: {_services.Indexer.SessionCount()}." : "Las conversaciones de Claude Code ya no se leen y se quitaron del índice.", "ok");
+            Render();
+        });
+        var claude = SectionCard("Conversaciones de Claude Code", "Lo que le pediste a Claude Code en esta carpeta y lo que respondió, para que el chat pueda buscarlo y citarlo aunque no esté en la bitácora.",
+            readSessions,
+            Ui.Notice(Settings.ReadClaudeSessions
+                ? (sessions == 0 ? "No encontré conversaciones de Claude Code para esta carpeta en este equipo." : sessions == 1 ? "Hay 1 conversación leída." : $"Hay {sessions} conversaciones leídas.") +
+                  " Se leen de tu perfil de Windows (.claude\\projects), en solo lectura; no se copian ni salen de este equipo. No se leen los resultados de las herramientas ni los subagentes."
+                : "Desactivado: el chat solo busca en la carpeta de trabajo, las reuniones y las aclaraciones guardadas.", "info"));
 
         // Grabaciones
         long used = 0;
@@ -332,7 +349,7 @@ public sealed class SettingsView : UserControl
                 Ui.Btn("Abrir carpeta de datos", () => Ui.RevealInExplorer(_services.Paths.Root), glyph: Glyph.Open),
                 Ui.Btn("Abrir registros", () => { Directory.CreateDirectory(_services.Paths.Logs); Ui.RevealInExplorer(_services.Paths.Logs); }, glyph: Glyph.Document, tip: "Archivos de registro para diagnosticar problemas")));
 
-        return Ui.Col(14, work, rec, data);
+        return Ui.Col(14, work, claude, rec, data);
     }
 
     // ---------- Diagnóstico ----------

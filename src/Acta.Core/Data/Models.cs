@@ -258,6 +258,8 @@ public static class FileKind
     public const string Journal = "bitácora";
     public const string Document = "documento";
     public const string Deliverable = "entregable";
+    /// <summary>Una conversación con Claude Code guardada en este equipo (fuera de la carpeta de trabajo).</summary>
+    public const string Session = "conversación con Claude";
 }
 
 public sealed class IndexedFile

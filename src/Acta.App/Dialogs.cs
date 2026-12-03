@@ -118,3 +118,13 @@ public static class Dialogs
         return d.ShowDialog() == true ? d.Value : null;
     }
 }
+
+/// <summary>Muestra un texto largo (por ejemplo, una respuesta de Claude Code citada en el chat) para leerlo y copiarlo.</summary>
+public sealed class TextDialog : DialogWindow
+{
+    public TextDialog(string title, string heading, string text, Window? owner) : base(title, 780, owner)
+    {
+        SetBody(Ui.Col(10, Ui.Muted(heading, 12.5), Ui.Selectable(text, 13.5)));
+        SetFooter(Ui.Btn("Copiar", () => Ui.CopyText(text)), CancelButton("Cerrar"));
+    }
+}

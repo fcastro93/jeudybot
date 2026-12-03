@@ -26,7 +26,7 @@ public sealed class ActaServices : IDisposable
         Meetings = new MeetingRepository(Db);
         Chat = new ChatRepository(Db);
         Clarifications = new ClarificationRepository(Db);
-        Indexer = new WorkFolderIndexer(Db);
+        Indexer = new WorkFolderIndexer(Db) { IncludeClaudeSessions = Settings.Current.ReadClaudeSessions };
         Search = new SearchService(Db);
         Media = new MediaTools(Paths, Settings);
         Ollama = new OllamaClient(Settings);

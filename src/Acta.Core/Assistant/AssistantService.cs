@@ -394,7 +394,10 @@ public sealed partial class AssistantService(
         var stems = SpanishText.Keywords(query).Select(SpanishText.Stem).ToList();
         var sentences = SpanishText.Sentences(text);
         if (sentences.Count == 0) return SpanishText.Truncate(text, max);
-        var scored = sentences.Select((s, i) => (Text: s, Index: i, Score: stems.Count(st => SpanishText.Normalize(s).Contains(st)))).ToList();
+        // La frase que nombra justo lo preguntado («10.1.2.a», «punto B») manda sobre las que solo comparten palabras.
+        var labels = SearchService.Labels(query);
+        var scored = sentences.Select((s, i) => (Text: s, Index: i,
+            Score: stems.Count(st => SpanishText.Normalize(s).Contains(st)) + (labels.Any(l => SpanishText.Normalize(s).Contains(l)) ? 10 : 0))).ToList();
         var best = scored.OrderByDescending(x => x.Score).ThenBy(x => x.Index).First();
         var sb = new StringBuilder(best.Text);
         for (var i = best.Index + 1; i < sentences.Count && sb.Length + sentences[i].Length < max; i++)

@@ -22,6 +22,15 @@ public sealed class WorkFolderIndexer : IDisposable
     private FileSystemWatcher? _watcher;
     private System.Threading.Timer? _debounce;
     private string? _root;
+    private readonly List<FileSystemWatcher> _sessionWatchers = [];
+    private System.Threading.Timer? _sessionDebounce;
+    private Dictionary<string, string> _sessionPaths = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Indexar también las conversaciones de Claude Code de la carpeta de trabajo (se leen, nunca se tocan).</summary>
+    public bool IncludeClaudeSessions { get; set; } = true;
+
+    /// <summary>Dónde guarda Claude Code sus conversaciones; null usa el lugar habitual (<c>%USERPROFILE%\.claude\projects</c>).</summary>
+    public string? ClaudeProjectsDir { get; set; }
 
     public WorkFolderIndexer(Database db) => _db = db;
 
@@ -52,11 +61,36 @@ public sealed class WorkFolderIndexer : IDisposable
                 _watcher.EnableRaisingEvents = true;
             }
             catch (Exception ex) { Log.Warn($"No se pudo vigilar la carpeta de trabajo: {ex.Message}"); }
+            WatchSessions();
         }
         return stats;
     }
 
     private void OnFsEvent(object sender, FileSystemEventArgs e) => ScheduleScan();
+
+    /// <summary>Vigila las conversaciones de Claude Code. Mientras Claude trabaja el archivo cambia sin parar: se relee con calma.</summary>
+    private void WatchSessions()
+    {
+        if (!IncludeClaudeSessions || _root is null) return;
+        try
+        {
+            foreach (var dir in ClaudeSessions.SessionDirs(ClaudeProjectsDir ?? ClaudeSessions.DefaultProjectsDir(), _root))
+            {
+                var watcher = new FileSystemWatcher(dir, "*.jsonl") { NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size };
+                FileSystemEventHandler changed = (_, _) =>
+                {
+                    _sessionDebounce?.Dispose();
+                    _sessionDebounce = new System.Threading.Timer(_ => _ = ScanAsync(), null, 20_000, Timeout.Infinite);
+                };
+                watcher.Created += changed;
+                watcher.Changed += changed;
+                watcher.Deleted += changed;
+                watcher.EnableRaisingEvents = true;
+                _sessionWatchers.Add(watcher);
+            }
+        }
+        catch (Exception ex) { Log.Warn($"No se pudieron vigilar las conversaciones de Claude Code: {ex.Message}"); }
+    }
 
     private void ScheduleScan()
     {
@@ -68,6 +102,7 @@ public sealed class WorkFolderIndexer : IDisposable
     public static string ClassifyPath(string relativePath)
     {
         var p = relativePath.Replace('\\', '/');
+        if (ClaudeSessions.IsSessionPath(p)) return FileKind.Session;
         var lower = SpanishText.Normalize(p);
         if (lower == "contexto-proyecto.md") return FileKind.Context;
         if (lower.StartsWith(".bitacora/")) return FileKind.Journal;
@@ -139,6 +174,28 @@ public sealed class WorkFolderIndexer : IDisposable
             }
         }
 
+        // Conversaciones de Claude Code de esta carpeta: viven fuera de ella, en el perfil del usuario.
+        var sessions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (IncludeClaudeSessions && _root is not null && Directory.Exists(_root))
+        {
+            List<FileInfo> files;
+            try { files = ClaudeSessions.SessionFiles(ClaudeProjectsDir ?? ClaudeSessions.DefaultProjectsDir(), _root); }
+            catch (Exception ex) { Log.Warn($"No se pudieron listar las conversaciones de Claude Code: {ex.Message}"); files = []; }
+            foreach (var info in files)
+            {
+                ct.ThrowIfCancellationRequested();
+                var rel = ClaudeSessions.Prefix + info.Name;
+                if (!seen.Add(rel)) continue;
+                sessions[rel] = info.FullName;
+                var mtime = info.LastWriteTimeUtc.ToString("o");
+                if (known.TryGetValue(rel, out var k) && k.Size == info.Length && k.Mtime == mtime) continue;
+                var ok = IndexFile(rel, info.FullName, info.Length, mtime, k.Id);
+                if (!ok) failed++;
+                if (k.Id == 0) added++; else updated++;
+            }
+        }
+        _sessionPaths = sessions;
+
         foreach (var k in known.Values.Where(k => !seen.Contains(k.Path)))
         {
             RemoveFile(k.Id);
@@ -157,7 +214,8 @@ public sealed class WorkFolderIndexer : IDisposable
         string? error = null;
         try
         {
-            if (size > MaxFileBytes) error = "El archivo supera 40 MB y no se indexa.";
+            if (ClaudeSessions.IsSessionPath(rel)) doc = ClaudeSessions.Extract(full);
+            else if (size > MaxFileBytes) error = "El archivo supera 40 MB y no se indexa.";
             else
             {
                 doc = TextExtraction.Extract(full);
@@ -219,12 +277,22 @@ public sealed class WorkFolderIndexer : IDisposable
     }
 
     public List<IndexedFile> Files() => _db.Query("SELECT * FROM files ORDER BY kind, path", MapFile);
+
+    /// <summary>Archivos de la carpeta de trabajo (sin las conversaciones de Claude Code).</summary>
+    public int WorkFileCount() => (int)_db.Scalar<long>("SELECT COUNT(*) FROM files WHERE kind<>@k", ("@k", FileKind.Session));
+    public int SessionCount() => (int)_db.Scalar<long>("SELECT COUNT(*) FROM files WHERE kind=@k", ("@k", FileKind.Session));
+
+    /// <summary>La respuesta (o el pedido) completo de una conversación, aunque el índice lo guarde en varios fragmentos.</summary>
+    public string SessionPassage(long fileId, string locator) =>
+        string.Join("\n\n", _db.Query("SELECT text FROM chunks WHERE source_type=@st AND source_id=@id AND locator=@l ORDER BY id",
+            r => r.GetString(0), ("@st", ChunkSource.File), ("@id", fileId), ("@l", locator)));
     public IndexedFile? File(long id) => _db.QueryOne("SELECT * FROM files WHERE id=@id", MapFile, ("@id", id));
     public IndexedFile? FileByPath(string rel) =>
         _db.QueryOne("SELECT * FROM files WHERE path=@p COLLATE NOCASE", MapFile, ("@p", rel.Replace('\\', '/')));
 
     public string? FullPath(string relativePath) =>
-        _root is null ? null : Path.Combine(_root, relativePath.Replace('/', Path.DirectorySeparatorChar));
+        ClaudeSessions.IsSessionPath(relativePath) ? _sessionPaths.GetValueOrDefault(relativePath.Replace('\\', '/'))
+        : _root is null ? null : Path.Combine(_root, relativePath.Replace('/', Path.DirectorySeparatorChar));
 
     public string FileText(long fileId) =>
         string.Join("\n\n", _db.Query("SELECT text FROM chunks WHERE source_type=@st AND source_id=@id ORDER BY id",
@@ -252,6 +320,11 @@ public sealed class WorkFolderIndexer : IDisposable
         }
         foreach (var link in manualLinks ?? [])
             if (all.FirstOrDefault(f => f.Path.Equals(link.Path, StringComparison.OrdinalIgnoreCase)) is { } f) result[f.Id] = f;
+
+        // La conversación de Claude Code que la bitácora de la tarea anota («sesion_claude: …») también es suya.
+        var noted = journal.Select(j => j.Meta.SessionId).Where(id => !string.IsNullOrWhiteSpace(id)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (noted.Count > 0)
+            foreach (var s in all.Where(f => f.Kind == FileKind.Session && f.Meta.SessionId is { } id && noted.Contains(id))) result[s.Id] = s;
 
         return result.Values.OrderBy(f => f.Kind).ThenBy(f => f.Path).ToList();
     }
@@ -391,6 +464,10 @@ public sealed class WorkFolderIndexer : IDisposable
         _debounce = null;
         _watcher?.Dispose();
         _watcher = null;
+        _sessionDebounce?.Dispose();
+        _sessionDebounce = null;
+        foreach (var w in _sessionWatchers) w.Dispose();
+        _sessionWatchers.Clear();
     }
 
     public void Dispose() => StopWatching();

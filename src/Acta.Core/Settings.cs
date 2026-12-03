@@ -22,6 +22,9 @@ public sealed class AppSettings
     public bool SetupCompleted { get; set; }
     /// <summary>Tareas propuestas desde la bitácora que el usuario decidió no pasar al tablero.</summary>
     public List<string> IgnoredTaskSuggestions { get; set; } = [];
+
+    /// <summary>Leer también (solo lectura) las conversaciones de Claude Code de la carpeta de trabajo guardadas en este equipo.</summary>
+    public bool ReadClaudeSessions { get; set; } = true;
     public string? WorkFolder { get; set; }
     public string? RecordingsFolder { get; set; }
 

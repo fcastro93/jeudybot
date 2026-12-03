@@ -286,10 +286,10 @@ public sealed class BoardView : UserControl
         _search.Width = double.NaN;
         var filters = Ui.Col(8,
             Ui.Grid("*,auto", "auto", _search, Ui.Check("Mostrar hechas", false, v => { _showDone = v; RebuildList(); }).VCenter().M(14, 0, 2, 0).At(1)),
-            Ui.Grid("*,auto", "auto",
+            Ui.Wrap(0,
                 Ui.Row(0, Ui.Muted("Agrupar por", 12).VCenter().M(2, 0, 12, 0),
                     Ui.Segment("Cliente", "grupo", true, () => SetGroup("cliente")), Ui.Segment("Proyecto", "grupo", false, () => SetGroup("proyecto")), Ui.Segment("Incidente", "grupo", false, () => SetGroup("incidente"))),
-                Ui.Ghost("Unir tareas…", GroupTasks, null, "Convierte varias tareas sueltas en pasos de una sola").At(1)));
+                Ui.Ghost("Unir tareas…", GroupTasks, null, "Convierte varias tareas sueltas en pasos de una sola")));
 
         var left = new DockPanel { Margin = new Thickness(24, 20, 12, 0) };
         left.Children.Add(header.Docked(Dock.Top));
@@ -735,7 +735,7 @@ public sealed class BoardView : UserControl
 
     private void LinkFile(TaskItem task, string kind)
     {
-        var candidates = _s.Indexer.Files().Where(f => f.Kind != FileKind.Journal).OrderBy(f => f.Kind != kind).ThenBy(f => f.Path).ToList();
+        var candidates = _s.Indexer.Files().Where(f => f.Kind is not (FileKind.Journal or FileKind.Session)).OrderBy(f => f.Kind != kind).ThenBy(f => f.Path).ToList();
         if (candidates.Count == 0) { _shell.Toast("La carpeta de trabajo no tiene documentos indexados.", "warn"); return; }
         var dialog = new PickFileDialog(candidates, _shell);
         if (dialog.ShowDialog() != true || dialog.Selected is null) return;

@@ -34,6 +34,7 @@ public sealed class SearchHit
         ChunkSource.Meeting => $"Reunión «{MeetingTitle}»{DateSuffix}, {Chunk.Locator}",
         ChunkSource.Analysis => $"Resumen de la reunión «{MeetingTitle}»{DateSuffix}, {Chunk.Locator}",
         ChunkSource.Clarification => $"Aclaración guardada el {Clarification?.Created:dd/MM/yyyy} ({Clarification?.Provenance})",
+        _ when FileKind == Data.FileKind.Session => $"Conversación con Claude Code{(string.IsNullOrWhiteSpace(Meta?.Title) ? "" : $" «{SpanishText.Truncate(Meta!.Title!, 60)}»")}, {Chunk.Locator}",
         _ => $"{FilePath}, {Chunk.Locator}",
     };
 
@@ -61,7 +62,10 @@ public sealed partial class SearchService(Database db)
 
     /// <summary>Referencias como «punto A» o «fase 2»: se buscan como frase exacta.</summary>
     public static List<string> Labels(string query) =>
-        LabelRegex().Matches(SpanishText.Normalize(query)).Select(m => $"{m.Groups[1].Value} {m.Groups[2].Value}").Distinct().ToList();
+        LabelRegex().Matches(SpanishText.Normalize(query)).Select(m => $"{m.Groups[1].Value} {m.Groups[2].Value}")
+            // Los números de control o de apartado («10.3.3», «10.4.1.a») identifican tanto como «punto A».
+            .Concat(Regex.Matches(SpanishText.Normalize(query), @"(?<![\w.])\d+(?:\.\d+)+(?:\.?[a-z])?(?!\w)").Select(m => m.Value))
+            .Distinct().ToList();
 
     public List<SearchHit> Search(string query, SearchScope? scope = null, int limit = 8)
     {
@@ -88,7 +92,8 @@ public sealed partial class SearchService(Database db)
         }
 
         var stems = keywords.Select(SpanishText.Stem).Distinct().ToList();
-        var labelPatterns = labels.Select(l => new Regex(@"\b" + Regex.Escape(l) + @"\b")).ToList();
+        // «10.3» no debe darse por nombrado donde pone «10.3.3».
+        var labelPatterns = labels.Select(l => new Regex(@"(?<![\w.])" + Regex.Escape(l) + @"(?!\w|\.\w)")).ToList();
         var hits = new List<SearchHit>();
         foreach (var (chunk, rank) in rows)
         {
@@ -112,6 +117,8 @@ public sealed partial class SearchService(Database db)
             if (inScope) score *= 1.7;
             if (scope?.PreferClass is { } pc && chunk.Class == pc) score *= 1.6;
             if (hit.FileKind == FileKind.Context) score *= 0.85;
+            // Lo que quedó escrito en la bitácora y los documentos pesa algo más que lo dicho en una conversación.
+            if (hit.FileKind == FileKind.Session) score *= 0.8;
             hit.Score = score;
             hits.Add(hit);
         }

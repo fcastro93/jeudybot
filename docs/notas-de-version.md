@@ -1,5 +1,11 @@
 Acta para Windows de 64 bits.
 
+**Novedades de la 0.1.3**
+
+- El chat lee también las conversaciones de Claude Code de tu carpeta de trabajo (solo lectura, sin salir del equipo) y cita lo que Claude respondió, aunque no esté en la bitácora. Se puede desactivar en Ajustes › Carpetas.
+- Preguntar por un número de control («10.3.3», «10.4.1.a») encuentra justo lo que lo nombra.
+- El chat entiende más formas de pedir un cambio de estado: «marque la 10.3.3 como terminada», «¿puedes marcarla como hecha?», «10.3.3 terminada».
+
 **Novedades de la 0.1.2**
 
 - El chat cambia el estado de las tareas cuando se lo dices: «el control 10.3.3 ya está terminado», «ya terminé el informe de Ana», «márcala como en curso». Dice qué cambió y se puede deshacer; si hay duda, pregunta cuál.

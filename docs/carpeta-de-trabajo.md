@@ -17,6 +17,18 @@ Los PDF se leen si tienen texto extraíble (los escaneados sin texto se omiten y
 
 Cuando añades, cambias o borras un archivo, el índice se actualiza solo. También puedes forzarlo en **Ajustes › Carpetas › Volver a leer ahora**.
 
+## Las conversaciones con Claude Code
+
+Además de la carpeta de trabajo, Acta lee las conversaciones que Claude Code guarda en tu equipo para esa carpeta (`%USERPROFILE%\.claude\projects\…`): lo que respondió Claude, con el pedido al que contesta. Así el chat puede buscar y citar un análisis largo que Claude te dio aunque no haya quedado en la bitácora. La cita dice «Conversación con Claude Code», el título de la conversación y la fecha y hora de la respuesta; al pulsarla se abre la respuesta completa.
+
+- Es de solo lectura: Acta no cambia esos archivos, no los copia fuera del índice local y nada sale del equipo.
+- No se leen los resultados de las herramientas, el razonamiento interno ni los subagentes.
+- Se actualiza sola mientras trabajas con Claude Code (con unos segundos de retraso).
+- Las tareas del tablero no se sacan de las conversaciones; esas siguen viniendo del contexto y de la bitácora.
+- Se desactiva en **Ajustes › Carpetas › Conversaciones de Claude Code**; al hacerlo se quitan del índice.
+
+Cuando una entrada de bitácora anota `sesion_claude:`, esa conversación cuenta como fuente propia de la tarea.
+
 ## Formato de una entrada de bitácora
 
 ```markdown

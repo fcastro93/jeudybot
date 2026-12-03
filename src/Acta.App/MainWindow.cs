@@ -260,8 +260,9 @@ public sealed class MainWindow : Window
         else
         {
             var count = 0;
-            try { count = Services.Indexer.Files().Count; } catch { }
-            parts.Add($"{s.WorkFolder} (solo lectura) · {count} archivos indexados");
+            var sessions = 0;
+            try { count = Services.Indexer.WorkFileCount(); sessions = Services.Indexer.SessionCount(); } catch { }
+            parts.Add($"{s.WorkFolder} (solo lectura) · {count} archivos indexados" + (sessions == 0 ? "" : sessions == 1 ? " · 1 conversación de Claude" : $" · {sessions} conversaciones de Claude"));
         }
         if (_assistantStatus is not null) parts.Add(_assistantStatus);
         if (Services.Scheduler.Next() is { AutoStartAt: { } at } next)

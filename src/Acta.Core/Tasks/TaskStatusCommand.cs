@@ -29,6 +29,11 @@ public static partial class TaskStatusCommand
                                        @"cierra|cierrala|cierralo|termina|terminala|terminalo|completa|completala|completalo|finaliza|finalizala|finalizalo|" +
                                        @"reabre|reabrela|reabrelo|bloquea|bloqueala|bloquealo|da|dala|dalo|deja|dejala|dejalo|actualiza|actualizala|actualizalo";
 
+    // Raíces de los verbos de la orden, en cualquier forma: «marca», «marque», «márcala», «marcar», «ponga», «cierre»…
+    private const string VerbStems = @"(?:marc|marqu|pon|pong|cambi|pas[ae]|muev|cierr|cerr|termin|complet|finali[zc]|reabr|bloque|dej|actuali[zc])\w*";
+    private const string Polite = @"(?:(?:me\s+)?(?:puedes|podrias|puede|podria|podemos)\s+|quiero\s+(?:que\s+)?|necesito\s+(?:que\s+)?|hay que\s+|favor de\s+)";
+    private const string IdToken = @"(?:\d+(?:\.\d+)+(?:\.?[a-z])?|[a-z][a-z0-9]{0,7}-\d{1,6})";
+
     [GeneratedRegex(@"^(que|cual|cuales|cuando|como|por que|quien|quienes|donde|cuanto|cuantos|cuantas|hay|sabes|dime|resume|resumeme|muestra|muestrame|busca|buscame|explica|explicame|cuentame|necesito saber|quiero saber|prepara|preparame|redacta|redactame|escribe|escribeme)\b")]
     private static partial Regex NotACommandRegex();
 
@@ -36,8 +41,24 @@ public static partial class TaskStatusCommand
     [GeneratedRegex(@"\bque\s+(?:ya\s+|aun\s+|todavia\s+|no\s+|se\s+)*(?:esta|estan|quedo|quedaron|queda|quedan|sigue|siguen|fue|fueron|falta|faltan|ha|han)\b")]
     private static partial Regex RelativeClauseRegex();
 
-    [GeneratedRegex(@"^(?:por favor,?\s+)?(?:" + Imperatives + @")\b")]
+    [GeneratedRegex(@"^(?:por favor,?\s+)?" + Polite + @"?(?:" + VerbStems + @"|da|dala|dalo|dar|doy|demos)\b")]
     private static partial Regex ImperativeRegex();
+
+    // El verbo en medio de la frase y el estado detrás: «quiero que marques la 10.3.3 como hecha».
+    [GeneratedRegex(@"\b" + VerbStems + @"\b.*\b(?:como|a|por)\s+(?:" + AnyState + @")\b")]
+    private static partial Regex VerbThenStateRegex();
+
+    // Un número de tarea pegado a un estado, sin verbo: «10.3.3 terminada», «listo el 10.3.3».
+    [GeneratedRegex(@"(?<![\w.])" + IdToken + @"(?:\s+\w+){0,3}\s+(?:" + AnyState + @")\b|\b(?:" + AnyState + @")\s+(?:\w+\s+){0,3}" + IdToken + @"(?!\w)")]
+    private static partial Regex IdWithStateRegex();
+
+    // «Necesito el 10.3.3 terminado para el viernes» pide algo; no dice que ya esté.
+    [GeneratedRegex(@"\b(necesito|necesitamos|ocupo|quiero|queremos|quisiera|debe|deben|deberia|deberian|tiene que|tienen que|hay que|falta|faltan|espero|esperamos)\b")]
+    private static partial Regex WishRegex();
+
+    // «¿Puedes marcarla como hecha?» es una orden dicha con cortesía, no una pregunta sobre el estado.
+    [GeneratedRegex(@"^(?:por favor,?\s+)?(?:me\s+)?(?:puedes|podrias|puede|podria|podemos)\s+" + VerbStems + @"\b")]
+    private static partial Regex PoliteRequestRegex();
 
     [GeneratedRegex(@"\b(?:esta|estan|quedo|quedaron|queda|quedan|sigue|siguen|ya|fue|fueron|ha sido|han sido|doy por|damos por|dalo por|dala por)\s+(?:ya\s+|como\s+|totalmente\s+|completamente\s+|por fin\s+|al fin\s+|todo\s+|toda\s+)*(?:" + AnyState + @")\b" +
                     @"|^(?:ya\s+)?(?:" + Done + "|" + Blocked + @")\b")]
@@ -54,37 +75,39 @@ public static partial class TaskStatusCommand
     private static partial Regex IdRegex();
 
     // «esta tarea», «eso», «márcala»: se habla de la tarea abierta. («esta» a secas es «está» sin tilde.)
-    [GeneratedRegex(@"\b(?:est[ae]|es[ae])\s+(?:tarea|subtarea|control|punto|requisito|entregable)\b|\b(?:esto|eso|aquello)\b|^(?:por favor,?\s+)?(?:marca|pon|cambia|pasa|mueve|cierra|termina|completa|finaliza|reabre|bloquea|da|deja|actualiza)(?:la|lo)\b")]
+    [GeneratedRegex(@"\b(?:est[ae]|es[ae])\s+(?:tarea|subtarea|control|punto|requisito|entregable)\b|\b(?:esto|eso|aquello)\b|^(?:por favor,?\s+)?(?:(?:me\s+)?(?:puedes|podrias|puede|podria)\s+)?(?:marc|marqu|pon|pong|cambi|pas|muev|cierr|cerr|termin|complet|finali[zc]|reabr|bloque|dej|actuali[zc]|da)\w*(?:la|lo)\b")]
     private static partial Regex RefersToOpenRegex();
 
     // Palabras de la orden y nombres genéricos que no identifican una tarea concreta.
-    [GeneratedRegex(@"\b(?:" + Imperatives + "|" + AnyState + "|" + DoneVerbs + "|" + StartVerbs +
-                    @"|por favor|acabo de|acabamos de|terminar|completar|cerrar|entregar|finalizar|esta|estan|quedo|quedaron|queda|quedan|sigue|siguen|fue|fueron|sido|doy|damos|por|como|a|al|estado|ya|fin|" +
+    [GeneratedRegex(@"\b(?:" + Imperatives + "|" + VerbStems + "|" + AnyState + "|" + DoneVerbs + "|" + StartVerbs +
+                    @"|puedes|podrias|puede|podria|podemos|quiero|necesito|hay que|favor de|dar|doy|demos|que|me|por favor|acabo de|acabamos de|terminar|completar|cerrar|entregar|finalizar|esta|estan|quedo|quedaron|queda|quedan|sigue|siguen|fue|fueron|sido|doy|damos|por|como|a|al|estado|ya|fin|" +
                     @"tareas?|subtareas?|controles|control|puntos?|requisitos?|sub-requisitos?|subrequisitos?|entregables?|items?|temas?|asuntos?|trabajos?|pendientes?|numero|totalmente|completamente|todo|toda)\b")]
     private static partial Regex FillerRegex();
 
-    private static string Prepare(string text) => SpanishText.Normalize(text).Trim().TrimEnd('.', '!', ' ');
+    private static string Prepare(string text) => SpanishText.Normalize(text).Replace("¿", "").Replace("?", "").Replace("¡", "").Trim().TrimEnd('.', '!', ' ');
 
     /// <summary>El estado que nombra la frase (ya normalizada), o null.</summary>
     internal static string? DetectStatus(string n)
     {
-        if (Regex.IsMatch(n, $@"\b(?:{Blocked}|bloquea|bloqueala|bloquealo)\b")) return TaskState.Blocked;
-        if (NotDoneRegex().IsMatch(n) || Regex.IsMatch(n, $@"\b(?:{Pending}|reabre|reabrir|reabrela|reabrelo)\b")) return TaskState.Pending;
+        if (Regex.IsMatch(n, $@"\b(?:{Blocked}|bloque[a-z]*)\b")) return TaskState.Blocked;
+        if (NotDoneRegex().IsMatch(n) || Regex.IsMatch(n, $@"\b(?:{Pending}|reabr[a-z]*)\b")) return TaskState.Pending;
         if (Regex.IsMatch(n, $@"\b(?:{InProgress}|{StartVerbs}|trabajando en)\b")) return TaskState.InProgress;
-        if (Regex.IsMatch(n, $@"\b(?:{Done}|{DoneVerbs})\b|^(?:por favor,?\s+)?(?:termina|completa|cierra|finaliza)(?:la|lo)?\b|\bacab(?:o|amos) de (?:terminar|completar|cerrar|entregar|finalizar)\b")) return TaskState.Done;
+        if (Regex.IsMatch(n, $@"\b(?:{Done}|{DoneVerbs})\b|^(?:por favor,?\s+)?{Polite}?(?:termin|complet|cierr|cerr|finali[zc])\w*\b|\bacab(?:o|amos) de (?:terminar|completar|cerrar|entregar|finalizar)\b")) return TaskState.Done;
         return null;
     }
 
     /// <summary>¿La frase afirma u ordena un cambio de estado (y no lo pregunta)?</summary>
     public static bool LooksLikeStatusChange(string text)
     {
-        if (string.IsNullOrWhiteSpace(text) || text.Contains('?') || text.Contains('¿') || text.Length > 200) return false;
+        if (string.IsNullOrWhiteSpace(text) || text.Length > 200) return false;
+        if ((text.Contains('?') || text.Contains('¿')) && !PoliteRequestRegex().IsMatch(Prepare(text))) return false;
         // «no sé si…», «avísame si…»: condición o duda. Con tilde («sí, ya está») es una afirmación.
         if (Regex.IsMatch(text.ToLowerInvariant(), @"(?<!\p{L})si(?!\p{L})")) return false;
         var n = Prepare(text);
         if (NotACommandRegex().IsMatch(n) || RelativeClauseRegex().IsMatch(n)) return false;
         if (DetectStatus(n) is null) return false;
-        return ImperativeRegex().IsMatch(n) || AssertionRegex().IsMatch(n) || FirstPersonRegex().IsMatch(n);
+        return ImperativeRegex().IsMatch(n) || AssertionRegex().IsMatch(n) || FirstPersonRegex().IsMatch(n) || VerbThenStateRegex().IsMatch(n)
+               || (IdWithStateRegex().IsMatch(n) && !WishRegex().IsMatch(n));
     }
 
     /// <summary>

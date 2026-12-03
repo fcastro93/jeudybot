@@ -512,6 +512,14 @@ public sealed partial class ChatPanel : UserControl
     private void OpenSource(SourceRef source)
     {
         if (source.MeetingId is { } meetingId) { _shell.OpenMeeting(meetingId, source.T); return; }
+        // Una conversación con Claude Code no es un documento que abrir: se muestra la respuesta completa.
+        if (source.FilePath is not null && ClaudeSessions.IsSessionPath(source.FilePath))
+        {
+            var locator = source.Citation.Contains(", ") ? source.Citation[(source.Citation.LastIndexOf(", ", StringComparison.Ordinal) + 2)..] : "";
+            var passage = _s.Indexer.SessionPassage(source.SourceId, locator);
+            new TextDialog("Conversación con Claude Code", source.Citation, passage.Length > 0 ? passage : source.Excerpt, Window.GetWindow(this)).ShowDialog();
+            return;
+        }
         if (source.FilePath is not null && _s.Indexer.FullPath(source.FilePath) is { } full && File.Exists(full)) { Ui.OpenExternal(full); return; }
         if (source.SourceType == ChunkSource.Clarification && _s.Clarifications.Get(source.SourceId) is { } c)
             Dialogs.Info(Window.GetWindow(this), "Aclaración guardada", c.Question, $"{c.Answer}\n\nGuardada el {c.Created:dd/MM/yyyy HH:mm}. Procedencia: {c.Provenance}.");
