@@ -34,6 +34,7 @@ public sealed class VoiceCapture(ActaServices services) : IDisposable
         _mic?.Dispose();
         _mic = new MicRecorder();
         _mic.Start(services.Settings.Current.MicDeviceId);
+        _ = services.Transcriber.WarmUpAsync();      // el modelo se carga mientras se habla
     }
 
     public void Cancel()
@@ -517,7 +518,9 @@ public sealed partial class ChatPanel : UserControl
         {
             var locator = source.Citation.Contains(", ") ? source.Citation[(source.Citation.LastIndexOf(", ", StringComparison.Ordinal) + 2)..] : "";
             var passage = _s.Indexer.SessionPassage(source.SourceId, locator);
-            new TextDialog("Conversación con Claude Code", source.Citation, passage.Length > 0 ? passage : source.Excerpt, Window.GetWindow(this)).ShowDialog();
+            var whole = passage.Length > 0 ? passage : source.Excerpt;
+            new TextDialog("Conversación con Claude Code", source.Citation, whole, Window.GetWindow(this),
+                _s.Speech.IsReady ? () => _ = SpeakAsync(AssistantService.PlainText(whole)) : null).ShowDialog();
             return;
         }
         if (source.FilePath is not null && _s.Indexer.FullPath(source.FilePath) is { } full && File.Exists(full)) { Ui.OpenExternal(full); return; }

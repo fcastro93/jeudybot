@@ -1,5 +1,10 @@
 Acta para Windows de 64 bits.
 
+**Novedades de la 0.1.4**
+
+- El dictado corto se transcribe en la mitad de tiempo y el modelo se carga mientras hablas.
+- «¿Qué fue lo último que respondió Claude?», «resúmeme la última respuesta de Claude» o «léemela»: el chat la cuenta o la lee en voz alta, sin los símbolos de formato. La ventana de la cita tiene «Leer en voz alta».
+
 **Novedades de la 0.1.3**
 
 - El chat lee también las conversaciones de Claude Code de tu carpeta de trabajo (solo lectura, sin salir del equipo) y cita lo que Claude respondió, aunque no esté en la bitácora. Se puede desactivar en Ajustes › Carpetas.

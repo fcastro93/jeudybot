@@ -29,6 +29,8 @@ Además de la carpeta de trabajo, Acta lee las conversaciones que Claude Code gu
 
 Cuando una entrada de bitácora anota `sesion_claude:`, esa conversación cuenta como fuente propia de la tarea.
 
+Para oír lo que Claude acaba de contestar sin leerlo, di o escribe en el chat de Acta «¿qué fue lo último que respondió Claude?» (lo resume con el modelo local si la respuesta es larga), «resúmeme la última respuesta de Claude» o «léeme la última respuesta de Claude» (entera, sin los símbolos de formato). Se lee en voz alta si tienes activado el altavoz del chat; la ventana de la cita también tiene **Leer en voz alta**.
+
 ## Formato de una entrada de bitácora
 
 ```markdown

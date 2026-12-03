@@ -104,6 +104,10 @@ public sealed class Transcriber : IDisposable
             {
                 var builder = Factory().CreateBuilder().WithLanguage("es")
                     .WithThreads(Math.Clamp(Environment.ProcessorCount - 2, 2, 12));
+                // Whisper analiza siempre una ventana de 30 s aunque el audio dure 4. En un dictado corto se le
+                // dice cuánto audio hay de verdad (50 pasos por segundo, con margen amplio): tarda la mitad. Con menos
+                // margen aún es más rápido, pero empieza a cambiar palabras y a perder los signos de pregunta.
+                if (ShortAudioContext(wavPath) is { } context) builder = builder.WithAudioContextSize(context);
                 if (progress is not null) builder = builder.WithProgressHandler(p => progress(p / 100.0));
                 // Nombres propios del proyecto: ayudan a Whisper a escribirlos bien.
                 if (!string.IsNullOrWhiteSpace(vocabularyHint)) builder = builder.WithPrompt(vocabularyHint);
@@ -121,6 +125,25 @@ public sealed class Transcriber : IDisposable
         }
         finally { _gate.Release(); }
     }
+
+    /// <summary>Tamaño de contexto para un audio corto (WAV mono de 16 kHz y 16 bits), o null si hay que usar la ventana completa.</summary>
+    internal static int? ShortAudioContext(string wavPath)
+    {
+        double seconds;
+        try { seconds = Math.Max(0, new FileInfo(wavPath).Length - 44) / 32000.0; }
+        catch { return null; }
+        if (seconds <= 0 || seconds > 24) return null;      // lo largo (reuniones) necesita la ventana entera
+        return Math.Clamp((int)Math.Ceiling(seconds * 50) + 300, 768, 1500);
+    }
+
+    /// <summary>Carga el modelo en memoria por adelantado (al abrir el micrófono) para que no se espere al terminar de hablar.</summary>
+    public Task WarmUpAsync() => Task.Run(async () =>
+    {
+        if (!IsReady || !await _gate.WaitAsync(0)) return;
+        try { Factory(); }
+        catch (Exception ex) { Log.Warn("No se pudo precargar el modelo de transcripción: " + ex.Message); }
+        finally { _gate.Release(); }
+    });
 
     /// <summary>Whisper a veces «oye» frases de relleno en el silencio; se descartan.</summary>
     private static bool IsNoise(string text)

@@ -282,6 +282,18 @@ public sealed class WorkFolderIndexer : IDisposable
     public int WorkFileCount() => (int)_db.Scalar<long>("SELECT COUNT(*) FROM files WHERE kind<>@k", ("@k", FileKind.Session));
     public int SessionCount() => (int)_db.Scalar<long>("SELECT COUNT(*) FROM files WHERE kind=@k", ("@k", FileKind.Session));
 
+    /// <summary>Lo último que respondió Claude Code en la conversación más reciente de la carpeta de trabajo.</summary>
+    public (IndexedFile File, string Locator, string Text)? LatestSessionAnswer()
+    {
+        foreach (var file in Files().Where(f => f.Kind == FileKind.Session).OrderByDescending(f => f.Mtime))
+        {
+            var locator = _db.QueryOne("SELECT locator FROM chunks WHERE source_type=@st AND source_id=@id ORDER BY id DESC LIMIT 1",
+                r => r.GetString(0), ("@st", ChunkSource.File), ("@id", file.Id));
+            if (locator is not null) return (file, locator, SessionPassage(file.Id, locator));
+        }
+        return null;
+    }
+
     /// <summary>La respuesta (o el pedido) completo de una conversación, aunque el índice lo guarde en varios fragmentos.</summary>
     public string SessionPassage(long fileId, string locator) =>
         string.Join("\n\n", _db.Query("SELECT text FROM chunks WHERE source_type=@st AND source_id=@id AND locator=@l ORDER BY id",

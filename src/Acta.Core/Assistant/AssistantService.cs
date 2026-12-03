@@ -68,6 +68,7 @@ public sealed partial class AssistantService(
                     case Intent.TaskStatus: TaskStatusAnswer(threadId, user, reply); break;
                     case Intent.Choice: ChoiceAnswer(threadId, user, reply); break;
                     case Intent.Unclear: reply.Text = UnclearText; break;
+                    case Intent.ClaudeLast: await ClaudeLastAsync(user, reply); break;
                     default:
                         await AnswerAsync(threadId, user, reply);
                         if (BoardStateLine(threadId, user.Text) is { } line) reply.Text = line + "\n\n" + reply.Text;
@@ -101,7 +102,7 @@ public sealed partial class AssistantService(
     //  Intención
     // =====================================================================
 
-    private enum Intent { Answer, Draft, Revision, Excerpts, Captures, Clip, Board, TaskStatus, Choice, Unclear }
+    private enum Intent { Answer, Draft, Revision, Excerpts, Captures, Clip, Board, TaskStatus, Choice, Unclear, ClaudeLast }
 
     [GeneratedRegex(@"\b(prepara|preparame|redacta|redactame|escribe|escribeme|haz|hazme|arma|armame|genera|generame)\b.*\b(mensaje|correo|email|mail|nota|comunicado|respuesta para)\b")]
     private static partial Regex DraftRegex();
@@ -129,6 +130,7 @@ public sealed partial class AssistantService(
         var lastAssistant = chat.Messages(threadId).LastOrDefault(m => m.Role == "asistente" && m.Id < user.Id && m.State == MessageState.Ready);
         if (PendingChoice(lastAssistant) is not null && n.Length < 60 && ChoiceReplyRegex().IsMatch(n.Trim())) return Intent.Choice;
         if (lastAssistant?.Kind == MessageKind.Draft && RevisionRegex().IsMatch(n) && n.Length < 160) return Intent.Revision;
+        if (ClaudeLastRegex().IsMatch(n.Replace("¿", "").Trim())) return Intent.ClaudeLast;
         if (TaskStatusCommand.LooksLikeStatusChange(user.Text)) return Intent.TaskStatus;
         if (BoardRegex().IsMatch(n)) return Intent.Board;
         if (BareCommandRegex().IsMatch(n.Trim())) return Intent.Unclear;
@@ -170,6 +172,71 @@ public sealed partial class AssistantService(
             sb.Append("Tu carpeta de trabajo no tiene entradas en «.bitacora», así que no hay tareas que proponer desde ahí.");
         reply.Text = sb.ToString().Trim();
         SetData(reply, new AnswerData { Question = user.Text });
+    }
+
+    // ---------- Lo último que respondió Claude Code ----------
+
+    /// <summary>«Léeme lo último que respondió Claude», «resúmeme la última respuesta de Claude», «¿qué acaba de decir Claude?».</summary>
+    [GeneratedRegex(@"\bclaude\b.*\b(ultim[oa]s?|recien|acaba de|ahora mismo)\b|\b(ultim[oa]s?|recien|acaba de)\b.*\bclaude\b|^(por favor,? )?(lee|leeme|leer|resume|resumeme|resumir)\b(?!.*\b(sobre|acerca)\b).*\bclaude\b")]
+    private static partial Regex ClaudeLastRegex();
+
+    /// <summary>Quita el formato de Markdown para que el texto se lea bien en pantalla y en voz alta.</summary>
+    public static string PlainText(string markdown)
+    {
+        var t = markdown.Replace("\r", "");
+        t = Regex.Replace(t, @"```[\s\S]*?```", " (bloque de código omitido) ");
+        t = Regex.Replace(t, @"^\s*\|?[\s:\-|]+\|?\s*$", "", RegexOptions.Multiline);          // separadores de tabla
+        t = Regex.Replace(t, @"^\s*\|(.+?)\|?\s*$", m => string.Join(", ", m.Groups[1].Value.Split('|').Select(c => c.Trim()).Where(c => c.Length > 0)) + ".", RegexOptions.Multiline);
+        t = Regex.Replace(t, @"^\s{0,3}#{1,6}\s*(.+)$", "$1.", RegexOptions.Multiline);
+        t = Regex.Replace(t, @"!?\[([^\]]*)\]\([^)]*\)", "$1");
+        t = Regex.Replace(t, @"(\*\*|__|~~|`)", "");
+        t = Regex.Replace(t, @"^\s*[-*+]\s+", "• ", RegexOptions.Multiline);
+        t = Regex.Replace(t, @"\.\.(?=\s|$)", ".");
+        return Regex.Replace(t, @"\n{3,}", "\n\n").Trim();
+    }
+
+    private async Task ClaudeLastAsync(ChatMessage user, ChatMessage reply)
+    {
+        try { await indexer.ScanAsync(); } catch (Exception ex) { Log.Warn("Conversaciones de Claude Code: " + ex.Message); }
+        if (indexer.LatestSessionAnswer() is not { } last)
+        {
+            reply.Kind = MessageKind.Notice;
+            reply.Text = settings.Current.ReadClaudeSessions
+                ? "No encontré conversaciones de Claude Code de tu carpeta de trabajo en este equipo."
+                : "La lectura de las conversaciones de Claude Code está desactivada. Se activa en Ajustes › Carpetas.";
+            return;
+        }
+        var n = SpanishText.Normalize(user.Text);
+        var when = last.Locator.Replace("respuesta del ", "");
+        var plain = PlainText(last.Text);
+        var wantsSummary = Regex.IsMatch(n, @"\b(resum|en corto|breve|en pocas palabras|lo importante|lo principal)");
+        var wantsAll = !wantsSummary && Regex.IsMatch(n, @"\b(complet[oa]|enter[oa]|tod[oa]|literal|tal cual|palabra por palabra)\b|^(por favor,? )?(lee|leeme|leer)\b");
+        var data = new AnswerData { Question = user.Text };
+        data.Sources.Add(new SourceRef
+        {
+            N = 1, Kind = FileKind.Session, Class = ChunkClass.Other, FilePath = last.File.Path, SourceType = ChunkSource.File, SourceId = last.File.Id,
+            Citation = $"Conversación con Claude Code{(string.IsNullOrWhiteSpace(last.File.Meta.Title) ? "" : $" «{SpanishText.Truncate(last.File.Meta.Title!, 60)}»")}, {last.Locator}",
+            Excerpt = SpanishText.Truncate(plain, 320),
+        });
+
+        string body;
+        var model = settings.Current.ChatModel;
+        if (!wantsAll && plain.Length > 900 && !string.IsNullOrEmpty(model) && await ollama.IsRunningAsync())
+        {
+            // Una respuesta larga se cuenta en corto con el modelo local; la completa sigue a un clic en la fuente.
+            using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+            var source = plain.Length > 12000 ? plain[..12000] : plain;
+            var summary = OllamaClient.StripThinking(await ollama.ChatAsync(model,
+                [new("system", "Resumes en español, con fidelidad y sin inventar nada, la respuesta que dio un asistente de programación. Di primero la conclusión y luego los puntos concretos (números, nombres, qué falta). Máximo 8 frases, en texto corrido, sin Markdown."),
+                 new("user", source)], maxTokens: 500, temperature: 0.2, ct: cts.Token)).Trim();
+            if (summary.Length > 0) { body = "En resumen: " + summary + " [1]\n\nEs un resumen; pulsa la fuente para ver o escuchar la respuesta completa, o pídeme «léemela completa»."; data.UsedModel = true; }
+            else body = SpanishText.Truncate(plain, 1500) + " [1]";
+        }
+        else if (wantsAll || plain.Length <= 1500) body = plain + " [1]";
+        else body = SpanishText.Truncate(plain, 1500) + " [1]\n\nLa respuesta sigue. Pulsa la fuente para verla o escucharla entera, o pídeme «léemela completa».";
+
+        reply.Text = $"Lo último que respondió Claude ({when}):\n\n{body}";
+        SetData(reply, data);
     }
 
     // ---------- Cambios de estado dichos en el chat ----------

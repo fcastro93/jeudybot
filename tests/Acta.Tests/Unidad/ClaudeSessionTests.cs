@@ -87,6 +87,7 @@ public class ClaudeSessionTests
         File.WriteAllLines(Path.Combine(neighbour, "22222222-aaaa-bbbb-cccc-000000000002.jsonl"),
             [Line(User(work + "-copia", "2026-12-02T10:00:00.000Z", "Conversación de OTRA-CARPETA que no debe aparecer en esta.")),
              Line(Assistant(work + "-copia", "2026-12-02T10:01:00.000Z", false, Text("Respuesta de OTRA-CARPETA con suficiente texto para que se indexara si se leyera.")))]);
+        File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddMinutes(1));      // la conversación más reciente
         var stamp = File.GetLastWriteTimeUtc(file);
         var length = new FileInfo(file).Length;
 
@@ -123,6 +124,29 @@ public class ClaudeSessionTests
         var passage = s.Indexer.SessionPassage(source.SourceId, locator);
         Assert.StartsWith("Terminé el análisis", passage);
         Assert.Contains("servidor número 30", passage);
+
+        // «Lo último que respondió Claude»: sin modelo local da el principio y avisa de que sigue; «léemela» la da entera y sin Markdown.
+        (_, reply) = s.Assistant.Send(thread.Id, "¿Qué fue lo último que respondió Claude?", "voz");
+        await s.Assistant.WhenIdleAsync();
+        var last = s.Chat.Get(reply.Id)!;
+        Assert.Equal(MessageKind.Answer, last.Kind);
+        Assert.StartsWith("Lo último que respondió Claude (03/12/2026", last.Text);
+        Assert.Contains("Terminé el análisis de los controles pendientes", last.Text);
+        Assert.Contains("La respuesta sigue", last.Text);
+        Assert.Equal(FileKind.Session, Assert.Single(last.Data<AnswerData>()!.Sources).Kind);
+
+        (_, reply) = s.Assistant.Send(thread.Id, "Léeme la última respuesta de Claude");
+        await s.Assistant.WhenIdleAsync();
+        var whole = s.Chat.Get(reply.Id)!.Text;
+        Assert.Contains("servidor número 30", whole);
+        Assert.Contains("Sub-Requisito 10.1 — Procesos y mecanismos.", whole);
+        Assert.DoesNotContain("**", whole);
+        Assert.DoesNotContain("##", whole);
+
+        // Preguntar por un tema sigue siendo una búsqueda normal.
+        (_, reply) = s.Assistant.Send(thread.Id, "¿Qué dijo Claude sobre el control 10.1.2.b?");
+        await s.Assistant.WhenIdleAsync();
+        Assert.DoesNotContain("Lo último que respondió Claude", s.Chat.Get(reply.Id)!.Text);
 
         // La conversación que la bitácora anota en una tarea queda entre las fuentes de esa tarea.
         var (report, _) = app.ImportTasks();
